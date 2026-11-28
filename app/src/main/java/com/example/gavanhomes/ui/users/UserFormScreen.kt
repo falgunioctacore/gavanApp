@@ -82,7 +82,7 @@ private class UserForm {
     fun get(k: String) = text[k].orEmpty()
 }
 
-private val DetailsKeys = setOf("first_name", "last_name", "email", "username", "password", "phone_number", "status", "country", "employee_id")
+private val DetailsKeys = setOf("first_name", "last_name", "email", "username", "phone_number", "status", "country", "employee_id")
 
 /**
  * Create / edit a user (id == null → create) — the website's form in three sections: Details, Work & pay, Permissions.
@@ -95,14 +95,6 @@ fun UserFormScreen(api: ApiClient, b: Branding, id: Int?, onBack: () -> Unit, on
     val scope = rememberCoroutineScope()
     val editing = id != null
     val form = remember { UserForm() }
-
-    // this form types another person's password — keep the phone's password manager from offering to save it
-    val host = androidx.compose.ui.platform.LocalView.current
-    androidx.compose.runtime.DisposableEffect(host) {
-        val before = host.importantForAutofill
-        host.importantForAutofill = android.view.View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
-        onDispose { host.importantForAutofill = before }
-    }
 
     var roles by remember { mutableStateOf<List<Choice>>(emptyList()) }
     var roleNames by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
@@ -175,8 +167,6 @@ fun UserFormScreen(api: ApiClient, b: Branding, id: Int?, onBack: () -> Unit, on
         val problems = mutableMapOf<String, String>()
         if (form.get("first_name").isBlank()) problems["first_name"] = "Enter a first name"
         if (form.get("email").isBlank()) problems["email"] = "Enter an email"
-        if (!editing && form.get("password").length < 8) problems["password"] = "At least 8 characters"
-        if (editing && form.get("password").isNotEmpty() && form.get("password").length < 8) problems["password"] = "At least 8 characters"
         if (roleId == null) problems["role_id"] = "Choose a role"
         if (problems.isNotEmpty()) {
             form.errors = problems; tab = tabOf(problems.keys.first()); banner = problems.values.toList(); return
@@ -186,7 +176,6 @@ fun UserFormScreen(api: ApiClient, b: Branding, id: Int?, onBack: () -> Unit, on
         fun opt(k: String) = form.get(k).trim().ifEmpty { null } ?: JSONObject.NULL
         listOf("first_name", "last_name", "email", "username", "phone_number", "status", "country", "salary", "overtime_rate", "scheduled_check_in", "scheduled_check_out")
             .forEach { body.put(it, opt(it)) }
-        if (form.get("password").isNotEmpty()) body.put("password", form.get("password"))
         body.put("role_id", roleId)
         body.put("department_id", form.get("department_id").toIntOrNull() ?: JSONObject.NULL)
         body.put("grace_minutes", form.get("grace_minutes").toIntOrNull() ?: JSONObject.NULL)
@@ -229,8 +218,8 @@ fun UserFormScreen(api: ApiClient, b: Branding, id: Int?, onBack: () -> Unit, on
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                     Column(Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                         val err = form.errors
-                        @Composable fun f(key: String, label: String, kb: KeyboardType = KeyboardType.Text, password: Boolean = false) {
-                            Input(label, form.get(key), { form.text[key] = it }, err[key], keyboard = kb, password = password)
+                        @Composable fun f(key: String, label: String, kb: KeyboardType = KeyboardType.Text) {
+                            Input(label, form.get(key), { form.text[key] = it }, err[key], keyboard = kb)
                         }
 
                         when (tab.coerceAtMost(tabs.size - 1)) {
@@ -245,8 +234,12 @@ fun UserFormScreen(api: ApiClient, b: Branding, id: Int?, onBack: () -> Unit, on
                                     f("last_name", "Last name")
                                     f("email", "Email *", KeyboardType.Email)
                                     f("username", "Username")
-                                    f("password", if (editing) "Password (leave blank to keep)" else "Password *", password = true)
                                     f("phone_number", "Phone number", KeyboardType.Phone)
+                                    // the website's rule: nobody types another person's password (the server never read this field)
+                                    Text(
+                                        "No password is set here. The person signs in on the website with a 6-digit code sent to their own mobile or e-mail" + if (editing) "." else ", and an invite is sent when you save.",
+                                        color = com.example.gavanhomes.ui.common.KitMuted, fontSize = 13.sp,
+                                    )
                                 }
                                 FormCard("Account") {
                                     PickerField("Status", form.get("status").headline(), err["status"]) { picker = "status" }
