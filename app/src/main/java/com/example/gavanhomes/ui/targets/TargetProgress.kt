@@ -65,7 +65,7 @@ internal fun parseAmount(text: String): Double? {
 }
 
 /** ₹ in lakh / crore for money, a plain number for counts. */
-internal fun amountText(v: Double, unit: String): String = if (unit == "count") String.format(java.util.Locale.US, "%,.0f", v) else when {
+internal fun amountText(v: Double, unit: String): String = if (unit == "count") String.format(java.util.Locale.US, "%,.0f", v) else if (unit == "sqft") String.format(java.util.Locale.US, "%,.0f sq.ft", v) else when {
     v >= 10_000_000 -> String.format(java.util.Locale.US, "₹%.2f Cr", v / 10_000_000)
     v >= 100_000 -> String.format(java.util.Locale.US, "₹%.2f L", v / 100_000)
     else -> "₹" + String.format(java.util.Locale.US, "%,.0f", v)
@@ -179,7 +179,7 @@ private fun UpdateSheet(api: ApiClient, id: Int, unit: String, mandatoryPhoto: B
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = KitPage) {
         Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Update progress", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = KitInk)
-            Text(if (unit == "count") "How many more are done?" else "How much more is done? Type 50000, 5 L or 2 Cr.", color = KitMuted, fontSize = 12.sp)
+            Text(if (unit == "count") "How many more are done?" else if (unit == "sqft") "How many more square feet are done?" else "How much more is done? Type 50000, 5 L or 2 Cr.", color = KitMuted, fontSize = 12.sp)
             Input("Done now", value, { value = it; error = null }, error, keyboard = KeyboardType.Text)
             if (amount != null) Text("= " + amountText(amount, unit), color = KitGood, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Input("Note (what was done)", note, { note = it }, singleLine = false)
@@ -206,7 +206,7 @@ fun TargetProgressCards(cards: List<JSONObject>, onOpen: (Int) -> Unit) {
     if (cards.isEmpty()) return
     Card("Target progress", "Each open target with a goal") {
         cards.forEach { c ->
-            val unit = if (c.str("source")?.let { it == "bookings_count" || it == "site_visits" || it == "leads" } == true) "count" else "rupees"
+            val unit = if (c.str("source")?.let { it == "bookings_count" || it == "site_visits" || it == "leads" } == true) "count" else if (c.str("source") == "bookings_area") "sqft" else "rupees"
             val s = c.str("health")
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(KitSoft).clickable { onOpen(c.optInt("id")) }.padding(12.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
