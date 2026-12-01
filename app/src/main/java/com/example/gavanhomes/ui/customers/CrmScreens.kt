@@ -3,7 +3,22 @@ package com.example.gavanhomes.ui.customers
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.height
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.snapshots.SnapshotStateList
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -78,7 +93,7 @@ internal fun fetchFile(context: Context, scope: kotlinx.coroutines.CoroutineScop
         try {
             val (served, bytes) = withContext(Dispatchers.IO) { api.download(path) }
             val name = if (served == "export") "$label.pdf" else served
-            val mime = if (name.endsWith(".pdf", true)) "application/pdf" else "application/octet-stream"
+            val mime = android.webkit.MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase()) ?: "application/octet-stream"
             val uri = withContext(Dispatchers.IO) { Downloads.save(context, name, mime, bytes) }
             Downloads.notifyReady(context, "$label ready", name, mime, uri)
             AppToast.show("$label saved to Downloads/GavanHomes")
@@ -88,7 +103,8 @@ internal fun fetchFile(context: Context, scope: kotlinx.coroutines.CoroutineScop
 
 /**
  * Where a booking stands (the website's CRM rules): details still pending, approval and cancel-before-approval, the payment schedule with
- * its receipts, the closing steps after full payment and their letters. Data: GET /customer-center/bookings/{id}/status.
+ * its receipts, the document checklist (upload, check), the closing steps after full payment and their letters.
+ * Data: GET /customer-center/bookings/{id}/status.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -99,7 +115,20 @@ fun BookingCrmCards(api: ApiClient, b: Branding, id: Int, version: Int, onChange
     var attempt by remember { mutableIntStateOf(0) }
     var ask by remember { mutableStateOf<String?>(null) }          // approve · send_back · cancel
     var step by remember { mutableStateOf<String?>(null) }         // agreement · sale_deed · possession · handover
+    var uploadFor by remember { mutableIntStateOf(0) }             // the document being uploaded
     LaunchedEffect(id, version, attempt) { d = runCatching { withContext(Dispatchers.IO) { api.detail("/customer-center/bookings/$id/status") } }.getOrNull() }
+    val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
+        val doc = uploadFor
+        uri?.let { readPicked(context, it, 10) }?.let { f ->
+            scope.launch {
+                AppToast.show("Uploading ${f.name}…")
+                try {
+                    val r = withContext(Dispatchers.IO) { api.sendForm("/customer-center/bookings/$id/documents/$doc", listOf(FormPart("file", fileName = f.name, mime = f.mime, bytes = f.bytes))) }
+                    AppToast.show(r.str("message") ?: "Uploaded"); attempt++
+                } catch (e: Exception) { AppToast.show(e.message ?: "Could not upload") }
+            }
+        }
+    }
     val x = d ?: return
     val can = x.optJSONObject("can") ?: JSONObject()
     fun send(call: () -> JSONObject) {
@@ -137,6 +166,31 @@ fun BookingCrmCards(api: ApiClient, b: Branding, id: Int, version: Int, onChange
                 val state = when (l.optString("status")) { "paid" -> "Paid"; "overdue" -> "Overdue"; "due" -> "Due"; "part" -> "Part paid"; else -> "Not yet due" }
                 Text(listOfNotNull(state, l.str("due_date")?.let { prettyDay(it) } ?: l.str("when"), if (l.optDouble("paid", 0.0) > 0) "received " + rupees(l.optDouble("paid", 0.0)) else null, receipts.joinToString(", ").ifBlank { null }).joinToString(" · "),
                     color = if (l.optString("status") == "overdue") KitDanger else KitMuted, fontSize = 12.sp)
+            }
+        }
+    }
+
+    val documents = x.objs("documents")
+    if (documents.isNotEmpty()) Card("Document check", "${documents.count { it.str("checked_on") != null }} of ${documents.size} checked") {
+        documents.forEach { doc ->
+            val docId = doc.optInt("id")
+            val uploaded = doc.optBoolean("uploaded")
+            val checked = doc.str("checked_on")
+            Column(Modifier.fillMaxWidth()) {
+                Text(doc.optString("name") + if (doc.optBoolean("required")) "  *" else "", color = KitInk, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                Text(when {
+                    checked != null -> "✓ Checked $checked" + (doc.str("checked_by")?.let { " by $it" } ?: "")
+                    uploaded -> "Uploaded ${doc.str("uploaded_on").orEmpty()} · not checked yet"
+                    else -> "Not uploaded"
+                }, color = if (checked != null) KitGood else KitMuted, fontSize = 12.sp)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (can.optBoolean("documents")) SmallAction(if (uploaded) "Replace" else "⤒  Upload", InvBlue) { uploadFor = docId; picker.launch("*/*") }
+                    if (uploaded) SmallAction("⤓  Download", InvBlue) { fetchFile(context, scope, api, "/customer-center/bookings/$id/documents/$docId/download", doc.str("file") ?: doc.optString("name")) }
+                    if (uploaded && can.optBoolean("documents")) {
+                        if (checked == null) SmallAction("✓  Mark checked", KitGood) { send { api.send("POST", "/customer-center/bookings/$id/documents/$docId/verify", JSONObject()) } }
+                        else SmallAction("Undo check", InvAmber) { send { api.send("POST", "/customer-center/bookings/$id/documents/$docId/verify", JSONObject().put("undo", true)) } }
+                    }
+                }
             }
         }
     }
@@ -207,6 +261,8 @@ private fun ClosingSheet(step: String, onClose: () -> Unit, onSave: (String, Lis
     val photos = remember { androidx.compose.runtime.mutableStateListOf<PickedFile>() }
     var pickingPhoto by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val strokes = remember { mutableStateListOf<List<Offset>>() }       // the customer's signature on screen
+    var padSize by remember { mutableStateOf(IntSize.Zero) }
     val picker = androidx.activity.compose.rememberLauncherForActivityResult(androidx.activity.result.contract.ActivityResultContracts.GetContent()) { uri ->
         uri?.let { readPicked(context, it, 10) }?.let { if (pickingPhoto) photos.add(it) else file = it }
     }
@@ -220,7 +276,9 @@ private fun ClosingSheet(step: String, onClose: () -> Unit, onSave: (String, Lis
             if (step != "possession") PickerField(if (step == "handover") "Signed handover letter" else if (step == "sale_deed") "Registered sale deed" else "Scanned agreement (optional)", file?.name) { pickingPhoto = false; picker.launch("*/*") }
             if (step == "handover") {
                 PickerField("Photos", if (photos.isEmpty()) null else "${photos.size} chosen — tap to add") { pickingPhoto = true; picker.launch("image/*") }
-                Text("A signature on screen can be taken on the website.", color = KitMuted, fontSize = 12.sp)
+                Label("Or the customer signs here")
+                SignaturePad(strokes) { padSize = it; }
+                if (strokes.isNotEmpty()) Text("Clear signature", color = KitMuted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { strokes.clear() })
             }
             error?.let { Text(it, color = KitDanger, fontSize = 13.sp) }
             ActionButton("Save", KitGood) {
@@ -228,7 +286,7 @@ private fun ClosingSheet(step: String, onClose: () -> Unit, onSave: (String, Lis
                     step == "agreement" && number.isBlank() -> "Enter the registration number."
                     step == "sale_deed" && (number.isBlank() || office.isBlank()) -> "Enter the deed number and the sub-registrar office."
                     step == "handover" && office.isBlank() -> "Who handed over the keys?"
-                    step == "handover" && file == null -> "Upload the letter signed by the customer."
+                    step == "handover" && file == null && strokes.isEmpty() -> "Upload the letter signed by the customer, or let them sign on screen."
                     else -> null
                 }
                 if (error != null) return@ActionButton
@@ -239,11 +297,63 @@ private fun ClosingSheet(step: String, onClose: () -> Unit, onSave: (String, Lis
                     "agreement" -> onSave("agreement", listOf("agreement_date" to date, "agreement_no" to number.trim()), files)
                     "sale_deed" -> onSave("sale-deed", listOf("deed_date" to date, "deed_no" to number.trim(), "sub_registrar" to office.trim()), files)
                     "possession" -> onSave("possession", listOf("possession_date" to date), emptyList())
-                    else -> onSave("handover", listOf("handover_date" to date, "handover_by" to office.trim()), files)
+                    else -> onSave("handover", listOf("handover_date" to date, "handover_by" to office.trim()) + (if (strokes.isEmpty()) emptyList() else listOf("signature" to signaturePng(strokes, padSize))), files)
                 }
             }
         }
     }
+}
+
+/** A box the customer signs with a finger; touches stay in the box, so the sheet does not scroll or close while signing. */
+@Composable
+private fun SignaturePad(strokes: SnapshotStateList<List<Offset>>, onSize: (IntSize) -> Unit) {
+    var current by remember { mutableStateOf<List<Offset>>(emptyList()) }
+    Canvas(
+        Modifier.fillMaxWidth().height(170.dp).clip(RoundedCornerShape(12.dp)).background(Color.White).border(1.dp, KitMuted.copy(alpha = .5f), RoundedCornerShape(12.dp))
+            .onSizeChanged(onSize)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    down.consume()
+                    current = listOf(down.position)
+                    while (true) {
+                        val change = awaitPointerEvent().changes.firstOrNull { it.id == down.id } ?: break
+                        change.consume()
+                        if (!change.pressed) break
+                        current = current + change.position
+                    }
+                    strokes.add(current)
+                    current = emptyList()
+                }
+            },
+    ) {
+        (strokes.toList() + listOf(current)).forEach { s ->
+            if (s.size == 1) drawCircle(Color.Black, radius = 2.dp.toPx(), center = s[0])
+            else if (s.size > 1) drawPath(Path().apply { moveTo(s[0].x, s[0].y); s.drop(1).forEach { lineTo(it.x, it.y) } }, Color.Black, style = Stroke(2.5.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+        }
+    }
+}
+
+/** The signature as the PNG data address the website's handover form sends. */
+private fun signaturePng(strokes: List<List<Offset>>, size: IntSize): String {
+    val width = size.width.coerceAtLeast(1)
+    val scale = minOf(1f, 600f / width)
+    val bitmap = android.graphics.Bitmap.createBitmap((width * scale).toInt().coerceAtLeast(1), (size.height * scale).toInt().coerceAtLeast(1), android.graphics.Bitmap.Config.ARGB_8888)
+    val canvas = android.graphics.Canvas(bitmap)
+    canvas.drawColor(android.graphics.Color.WHITE)
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        color = android.graphics.Color.BLACK; style = android.graphics.Paint.Style.STROKE; strokeWidth = 4f
+        strokeCap = android.graphics.Paint.Cap.ROUND; strokeJoin = android.graphics.Paint.Join.ROUND
+    }
+    strokes.filter { it.isNotEmpty() }.forEach { s ->
+        val path = android.graphics.Path()
+        path.moveTo(s[0].x * scale, s[0].y * scale)
+        if (s.size == 1) path.lineTo(s[0].x * scale + 0.5f, s[0].y * scale) else s.drop(1).forEach { path.lineTo(it.x * scale, it.y * scale) }
+        canvas.drawPath(path, paint)
+    }
+    val out = java.io.ByteArrayOutputStream()
+    bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+    return "data:image/png;base64," + android.util.Base64.encodeToString(out.toByteArray(), android.util.Base64.NO_WRAP)
 }
 
 // ───────────────────────────── collections follow-up ─────────────────────────────

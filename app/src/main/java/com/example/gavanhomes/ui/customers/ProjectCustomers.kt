@@ -197,6 +197,12 @@ private fun Dashboard(o: JSONObject, onOpen: (String, Int) -> Unit, onPage: (Str
             columns = 3,
         )
     }
+    o.optJSONObject("collections")?.let { col ->
+        Card("Collections follow-up", "${col.optInt("today")} to follow up today") {
+            Text("${col.optInt("bookings")} bookings have dues · ${col.optInt("broken")} promises missed · ${col.optInt("escalated")} escalated", color = KitMuted, fontSize = 12.sp)
+            com.example.gavanhomes.ui.leads.SmallAction("Open the list", InvBlue) { onPage("followup") }
+        }
+    }
     val sale = s.optDouble("sale_value", 0.0)
     if (sale > 0) Card("Collections", "Received against the sale value") {
         val pct = (s.optDouble("collected", 0.0) / sale).coerceIn(0.0, 1.0)
@@ -381,6 +387,7 @@ internal fun IssueCard(i: JSONObject, onClick: () -> Unit) {
         }
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Chip(l, c)
+            if (i.optBoolean("late")) Chip("Reply late", KitDanger) else i.str("due_at")?.let { whenLabel(it) }?.let { Chip("Reply by $it", InvAmber) }
             i.str("priority")?.let { Chip(pretty(it), priorityTint(it)) }
             i.str("category")?.let { Chip(it, KitMuted) }
             i.str("assignee")?.let { Chip("👤 $it", KitMuted) }

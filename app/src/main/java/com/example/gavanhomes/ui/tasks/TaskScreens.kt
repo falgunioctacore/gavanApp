@@ -999,7 +999,7 @@ fun TaskFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack: 
             if (row != null) SubPeopleSheet(options?.objs("people").orEmpty(), row.people, onChange = { v -> subs = subs.toMutableList().also { it[i] = row.copy(people = v) } }, onClose = { subPeople = null })
         }
         if (unitSheet) UnitSheet(api, uuid, unitId, onPick = { uid, label -> unitId = uid; unitLabel = label; unitSheet = false }, onClose = { unitSheet = false })
-        if (bookingSheet) BookingSheet(api, uuid, bookingId, options?.optString("unit_noun").orEmpty().ifBlank { "Unit" }, onPick = { bid, label, step -> bookingId = bid; bookingLabel = label; if (step > 0) journeyStep = step; bookingSheet = false; if (!nameEdited && name.isBlank()) { name = (options?.objs("journey_steps")?.firstOrNull { it.optInt("n") == step }?.optString("name")?.plus(" – ") ?: "") + label.substringBefore(" — "); } }, onClose = { bookingSheet = false })
+        if (bookingSheet) BookingSheet(api, uuid, bookingId, options?.optString("unit_noun").orEmpty().ifBlank { "Unit" }, onPick = { bid, label, step, lid, leadName -> bookingId = bid; bookingLabel = label; if (step > 0) journeyStep = step; if (lid > 0) { leadId = lid; leadLabel = leadName }; bookingSheet = false; if (!nameEdited && name.isBlank()) { name = (options?.objs("journey_steps")?.firstOrNull { it.optInt("n") == step }?.optString("name")?.plus(" – ") ?: "") + label.substringBefore(" — "); } }, onClose = { bookingSheet = false })
         if (stepSheet) StepSheet(options?.objs("journey_steps").orEmpty(), journeyStep, onPick = { journeyStep = it; stepSheet = false }, onClose = { stepSheet = false })
         if (leadSheet) LeadSheet(api, uuid, leadId, onPick = { lid, label -> leadId = lid; leadLabel = label; leadSheet = false; refreshName() }, onClose = { leadSheet = false })
     }
@@ -1013,7 +1013,7 @@ internal fun Label(text: String) {
 /** Search the project's customers (bookings) and pick one — the task is then linked to them and to the journey step they are on. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BookingSheet(api: ApiClient, uuid: String, current: Int, noun: String, onPick: (Int, String, Int) -> Unit, onClose: () -> Unit) {
+private fun BookingSheet(api: ApiClient, uuid: String, current: Int, noun: String, onPick: (Int, String, Int, Int, String) -> Unit, onClose: () -> Unit) {
     var query by remember { mutableStateOf("") }
     var rows by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
     var loading by remember { mutableStateOf(true) }
@@ -1025,7 +1025,7 @@ private fun BookingSheet(api: ApiClient, uuid: String, current: Int, noun: Strin
     ModalBottomSheet(onDismissRequest = onClose, containerColor = com.example.gavanhomes.ui.common.KitCard, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(Modifier.navigationBarsPadding().imePadding().padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("Customer / ${noun.lowercase()}", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = KitInk)
-            Input("Search by name, mobile or number", query, { query = it })
+            Input("Name, mobile, ${noun.lowercase()} or booking number", query, { query = it })
             Column(Modifier.height(380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (loading) Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }
                 else if (rows.isEmpty()) Text("No customer with a booking matches.", color = KitMuted, fontSize = 14.sp, modifier = Modifier.padding(8.dp))
@@ -1033,9 +1033,10 @@ private fun BookingSheet(api: ApiClient, uuid: String, current: Int, noun: Strin
                     val on = r.optInt("id") == current
                     Column(
                         Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (on) Blue.copy(alpha = .12f) else com.example.gavanhomes.ui.common.KitSoft)
-                            .clickable { onPick(r.optInt("id"), r.optString("label"), r.optInt("step")) }.padding(14.dp),
+                            .clickable { onPick(r.optInt("id"), r.optString("label"), r.optInt("step"), r.optInt("lead_id"), r.str("lead_label").orEmpty()) }.padding(14.dp),
                     ) {
                         Text(r.optString("label"), color = KitInk, fontWeight = if (on) FontWeight.ExtraBold else FontWeight.SemiBold)
+                        r.str("info")?.let { Text(it, color = KitMuted, fontSize = 12.sp) }
                         r.str("step_name")?.let { Text("On step ${r.optInt("step")} · $it", color = KitMuted, fontSize = 12.sp) }
                     }
                 }

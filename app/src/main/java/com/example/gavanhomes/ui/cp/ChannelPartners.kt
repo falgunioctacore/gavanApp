@@ -1,5 +1,7 @@
 package com.example.gavanhomes.ui.cp
 
+import com.example.gavanhomes.ui.common.SwalConfirm
+import androidx.compose.foundation.layout.imePadding
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -159,6 +161,7 @@ fun ChannelPartnerScreen(api: ApiClient, b: Branding, projectUuid: String?, vers
                         Stat("Leads", r.optInt("leads").toString(), Modifier.weight(1f)); Stat("Bookings", r.optInt("bookings").toString(), Modifier.weight(1f))
                         Stat("Business", cr(r.optDouble("business")), Modifier.weight(1.3f)); Stat("Payable", cr(r.optDouble("payable")), Modifier.weight(1.2f))
                     } else Text("Registered ${prettyDay(r.str("registered_at")) ?: ""}", color = KitMuted, fontSize = 12.sp)
+                    registrationProof(r)?.let { Text(it, color = KitMuted, fontSize = 11.sp) }
                 }
             }
         }
@@ -166,7 +169,8 @@ fun ChannelPartnerScreen(api: ApiClient, b: Branding, projectUuid: String?, vers
         // the registration link — at the bottom of the list
         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(KitCard).padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("Registration link", fontWeight = FontWeight.ExtraBold, color = KitInk, fontSize = 15.sp)
-            Text("Send this link to a partner. They register once, you approve, and they get a CP code.", color = KitMuted, fontSize = 12.sp)
+            Text("Send this link to a partner. They register once, you approve, and they get a CP code." + if (projectUuid != null) " This link notes that it was shared for this project." else "", color = KitMuted, fontSize = 12.sp)
+            d.str("portal")?.let { Text("Approved partners see their own leads and commission at $it", color = KitMuted, fontSize = 12.sp) }
             Text(link, color = b.base, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Copy", fontWeight = FontWeight.Bold, color = KitInk, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(KitSoft)
@@ -197,8 +201,19 @@ private fun Chip(text: String, on: Boolean, tint: Color, onClick: () -> Unit) {
 @Composable
 private fun Leaderboard(api: ApiClient, b: Branding, onOpen: (Int) -> Unit) {
     var d by remember { mutableStateOf<JSONObject?>(null) }
-    LaunchedEffect(Unit) { d = runCatching { withContext(Dispatchers.IO) { api.get("/cp-center/leaderboard") } }.getOrNull() }
+    var attempt by remember { mutableIntStateOf(0) }
+    var giving by remember { mutableStateOf<JSONObject?>(null) }       // the partner whose reward is being recorded
+    var undoing by remember { mutableStateOf<Pair<Int, JSONObject>?>(null) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(attempt) { d = runCatching { withContext(Dispatchers.IO) { api.get("/cp-center/leaderboard") } }.getOrNull() }
     val x = d ?: return
+    val mayReward = x.optJSONObject("can")?.optBoolean("reward") == true
+    fun send(call: () -> JSONObject) {
+        scope.launch {
+            try { val r = withContext(Dispatchers.IO) { call() }; AppToast.show(r.optString("message", "Saved")); giving = null; attempt++ }
+            catch (e: Exception) { AppToast.show(e.message ?: "Could not save") }
+        }
+    }
     Text("Annual League ${x.optString("year")} · business this financial year", color = KitMuted, fontSize = 12.sp)
     val rows = x.objs("data")
     if (rows.isEmpty()) Text("No partners yet.", color = KitMuted, modifier = Modifier.padding(30.dp))
@@ -213,10 +228,53 @@ private fun Leaderboard(api: ApiClient, b: Branding, onOpen: (Int) -> Unit) {
         }
     }
     val eligible = x.objs("eligible")
-    if (eligible.isNotEmpty()) Card("Reward eligibility", "Partners who have reached a level this year") {
-        eligible.forEach { e -> Fact(e.optString("name") + " · " + e.optString("level"), e.str("reward")) }
+    if (eligible.isNotEmpty()) Card("Rewards", "Partners who have reached a level this year, and what has been handed over") {
+        eligible.forEach { e ->
+            Column(Modifier.fillMaxWidth()) {
+                Fact(e.optString("name") + " · " + e.optString("level"), e.str("reward"))
+                e.objs("rewards").forEach { g ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("✓ ${g.optString("level")} handed over ${prettyDay(g.str("given_on")) ?: ""}" + (g.str("note")?.let { " · $it" } ?: ""), color = KitGood, fontSize = 12.sp, modifier = Modifier.weight(1f))
+                        if (mayReward) Text("Undo", color = KitDanger, fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { undoing = e.optInt("id") to g }.padding(6.dp))
+                    }
+                }
+                if (mayReward && e.str("reward_given") == null) Action("Mark handed over", KitGood) { giving = e }
+            }
+        }
+    }
+    giving?.let { e ->
+        RewardSheet(e, onClose = { giving = null }) { date, note ->
+            send { api.send("POST", "/cp-center/${e.optInt("id")}/rewards", JSONObject().put("level", e.optString("level_key")).put("year", x.optString("year")).put("given_on", date).put("note", note)) }
+        }
+    }
+    undoing?.let { (cp, g) ->
+        SwalConfirm(title = "Remove this reward record?", text = "${g.optString("level")} · ${g.optString("reward")}", confirmText = "Yes, remove",
+            onConfirm = { undoing = null; send { api.delete("/cp-center/$cp/rewards/${g.optInt("id")}") } }, onCancel = { undoing = null })
     }
 }
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RewardSheet(e: JSONObject, onClose: () -> Unit, onSave: (String, String) -> Unit) {
+    var date by remember { mutableStateOf(java.time.LocalDate.now().toString()) }
+    var note by remember { mutableStateOf("") }
+    androidx.compose.material3.ModalBottomSheet(onDismissRequest = onClose, containerColor = KitCard) {
+        Column(Modifier.navigationBarsPadding().imePadding().padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Reward handed over", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, color = KitInk)
+            Text("${e.optString("name")} · ${e.optString("reward")}", color = KitMuted, fontSize = 13.sp)
+            com.example.gavanhomes.ui.inventory.DatePick("Date", date) { date = it }
+            Input("Note (optional)", note, { note = it })
+            Action("Save", KitGood) { onSave(date, note.trim()) }
+        }
+    }
+}
+
+/** What the public registration form proved: the mobile, the consent and whose link was used. */
+private fun registrationProof(r: JSONObject): String? = listOfNotNull(
+    "✓ Mobile verified".takeIf { r.optBoolean("mobile_verified") },
+    r.str("consent_on")?.let { "Consent given ${prettyDay(it) ?: it}" },
+    r.str("via_project")?.let { "Link: $it" },
+).joinToString(" · ").ifBlank { null }
 
 // ───────────────────────────── one partner ─────────────────────────────
 
@@ -263,6 +321,7 @@ private fun PartnerPage(api: ApiClient, b: Branding, id: Int, projectUuid: Strin
                 x.str("mobile")?.let { com.example.gavanhomes.ui.tasks.CallChip(it) }
             }
             if (status == "rejected") x.str("rejected_reason")?.let { Text("Rejected: $it", color = KitDanger, fontSize = 12.sp) }
+            registrationProof(x)?.let { Text(it, color = KitMuted, fontSize = 12.sp) }
             // approval
             if (can?.optBoolean("approve") == true) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                 if (status == "pending" || status == "rejected") Action("✓ Approve", KitGood) { act("/cp-center/$id/approve", ok = "Approved") }

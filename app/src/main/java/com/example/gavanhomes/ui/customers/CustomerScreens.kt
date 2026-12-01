@@ -377,7 +377,7 @@ fun IssueDetailScreen(api: ApiClient, b: Branding, uuid: String, id: Int, versio
                     Text(x.optString("title"), color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
                     Text(listOfNotNull(x.str("customer"), x.str("category")).joinToString(" · "), color = Color.White.copy(alpha = .8f), fontSize = 13.sp)
                     Spacer(Modifier.height(14.dp))
-                    HeroChips(*listOfNotNull(issueStatus(x.str("status")).first, x.str("priority")?.let { pretty(it) }, x.str("assignee")?.let { "👤 $it" }).toTypedArray())
+                    HeroChips(*listOfNotNull(issueStatus(x.str("status")).first, x.str("priority")?.let { pretty(it) }, x.str("assignee")?.let { "👤 $it" }, "⏱ Reply late".takeIf { x.optBoolean("late") }).toTypedArray())
                 }
             }
             FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -390,7 +390,7 @@ fun IssueDetailScreen(api: ApiClient, b: Branding, uuid: String, id: Int, versio
             x.str("phone")?.let { Box(Modifier.padding(horizontal = 16.dp)) { com.example.gavanhomes.ui.tasks.PhoneActions(it) } }
             Card("Issue") {
                 x.str("description")?.let { Text(it, color = KitInk, fontSize = 14.sp, lineHeight = 20.sp) }
-                Fact("Raised by", x.str("raised_by")); Fact("Raised", whenLabel(x.str("created_at"))); Fact("Assigned", whenLabel(x.str("assigned_at")))
+                Fact("Raised by", x.str("raised_by")); Fact("Raised", whenLabel(x.str("created_at"))); Fact("Reply by", whenLabel(x.str("due_at"))); Fact("Assigned", whenLabel(x.str("assigned_at")))
                 Fact("Started", whenLabel(x.str("started_at"))); Fact("Resolved", whenLabel(x.str("resolved_at"))); Fact("Closed", whenLabel(x.str("closed_at")))
             }
             if (x.str("resolution") != null || x.str("feedback") != null) Card("Resolution") {

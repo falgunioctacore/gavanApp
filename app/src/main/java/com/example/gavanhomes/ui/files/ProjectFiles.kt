@@ -176,6 +176,9 @@ fun ProjectFiles(api: ApiClient, b: Branding, uuid: String, version: Int) {
     var sortBy by remember { mutableStateOf("date") }                          // date · name · size
     var sortDesc by remember { mutableStateOf(true) }
     val chosen = remember { mutableStateMapOf<String, JSONObject>() }          // files ticked for a bulk action
+    var tooling by remember { mutableStateOf<ToolTarget?>(null) }              // folder menu / bulk actions
+    var folderTools by remember { mutableStateOf<Pair<String, String>?>(null) }  // the folder the menu was opened on: id, name
+    var categories by remember { mutableStateOf(false) }
     var previewing by remember { mutableStateOf<JSONObject?>(null) }
     var versioning by remember { mutableStateOf<JSONObject?>(null) }
     var editingInfo by remember { mutableStateOf<JSONObject?>(null) }
@@ -338,6 +341,8 @@ fun ProjectFiles(api: ApiClient, b: Branding, uuid: String, version: Int) {
                 }
                 Text(if (gridView) "☰  List" else "▦  Grid", color = KitInk, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
                     modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(com.example.gavanhomes.ui.common.KitSoft).clickable { gridView = !gridView }.padding(horizontal = 12.dp, vertical = 7.dp))
+                if (can.optBoolean("categories")) Text("⚙  Categories", color = KitInk, fontWeight = FontWeight.SemiBold, fontSize = 12.sp,
+                    modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(com.example.gavanhomes.ui.common.KitSoft).clickable { categories = true }.padding(horizontal = 12.dp, vertical = 7.dp))
             }
             if (chosen.isNotEmpty()) Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp).clip(RoundedCornerShape(16.dp)).background(b.base).padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Text("${chosen.size} selected", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp, modifier = Modifier.weight(1f))
@@ -345,6 +350,7 @@ fun ProjectFiles(api: ApiClient, b: Branding, uuid: String, version: Int) {
                 Text("Save", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.clickable { bulkFetch { got -> scope.launch { withContext(Dispatchers.IO) { got.forEach { (n, m, by) -> Downloads.save(context, n, m, by) } }; AppToast.show("${got.size} saved to Downloads/GavanHomes"); chosen.clear() } } })
                 Text("Share", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.clickable { bulkFetch { got -> shareOut(context, got); chosen.clear() } })
                 if (can.optBoolean("delete")) Text("Delete", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.clickable { deletingMany = true })
+                Text("More", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.clickable { tooling = ToolTarget("${chosen.size} file(s)", chosen.keys.toList(), emptyList()) })
                 Text("✕", color = Color.White, fontSize = 16.sp, modifier = Modifier.clickable { chosen.clear() })
             }
             val query = buildString {
@@ -357,7 +363,7 @@ fun ProjectFiles(api: ApiClient, b: Branding, uuid: String, version: Int) {
             FilesPaged(api, b, "/projects/$uuid/file-center/table", query, v,
                 when (current.key) { "mine" -> "You haven't uploaded anything here yet."; "shared" -> "Nothing has been shared with you."; "recent" -> "Nothing uploaded in the last 7 days."; "starred" -> "Nothing starred yet — tap ☆ on a file."; else -> if (filtered) "Nothing matches." else "This folder is empty." },
                 "item", columns = if (gridView) 2 else 1, onMeta = { m -> total = m.optInt("total"); static = m.optBoolean("static") }) { r, change ->
-                if (r.optBoolean("is_folder")) FolderRow(r, can.optBoolean("edit") || can.optBoolean("delete"), onMenu = { folderOptions = r }) {
+                if (r.optBoolean("is_folder")) FolderRow(r, true, onMenu = { folderOptions = r }) {
                     if (filtered || current.key != "all") { search = ""; sel = emptyMap(); page = 1; path.clear() }
                     path.add(r.optString("id") to r.optString("name"))
                 } else {
@@ -436,13 +442,22 @@ fun ProjectFiles(api: ApiClient, b: Branding, uuid: String, version: Int) {
                 Text(f.optString("name"), fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = KitInk)
                 Text(f.optString("sub_label"), color = KitMuted, fontSize = 13.sp)
                 ActionButton("Open", b.base) { folderOptions = null; search = ""; sel = emptyMap(); page = 1; path.add(f.optString("id") to f.optString("name")) }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    SmallAction("Move, share, ZIP…", InvPurple) { folderOptions = null; folderTools = f.optString("id") to f.optString("name"); tooling = ToolTarget(f.optString("name"), emptyList(), listOf(f.optString("id"))) }
                     if (can.optBoolean("edit")) SmallAction("Rename folder", InvBlue) { folderOptions = null; renaming = "folder" to f }
-                    if (can.optBoolean("delete")) SmallAction("Delete folder", KitDanger) { folderOptions = null; deleting = "folder" to f }
+                    if (can.optBoolean("delete")) SmallAction("Delete empty folder", KitDanger) { folderOptions = null; deleting = "folder" to f }
                 }
             }
         }
     }
+    tooling?.let { target ->
+        // from a folder's menu: also upload into it, or make a folder inside it
+        val inside = folderTools?.takeIf { target.folderIds == listOf(it.first) && can.optBoolean("create") }
+        fun enter() { inside?.let { search = ""; sel = emptyMap(); page = 1; path.add(it) }; tooling = null; folderTools = null }
+        FileToolsSheet(api, b, uuid, target, onClose = { tooling = null; folderTools = null }, onDone = { tooling = null; folderTools = null; chosen.clear(); local++ },
+            extra = if (inside == null) emptyList() else listOf<Pair<String, () -> Unit>>("⇪  Upload here" to { enter(); pickUpload.launch("*/*") }, "▤  New sub-folder" to { enter(); newFolder = true }))
+    }
+    if (categories) CategoriesSheet(api, b, uuid, onClose = { categories = false }) { local++ }
     details?.let { id -> FileDetails(api, b, uuid, id, onClose = { details = null }) }
     renaming?.let { (kind, f) ->
         TextSheet(if (kind == "folder") "Rename folder" else "Rename file", "Name", f.optString("name"), "Save", b, onClose = { renaming = null }) { name ->
