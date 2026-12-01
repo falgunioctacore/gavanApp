@@ -181,6 +181,12 @@ fun BookingFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, lead:
                 f["booking_date"] = java.time.LocalDate.now().toString(); f["payment_plan"] = "clpp"; f["payment_mode"] = "Cheque"
                 f["booking_percent"] = money2(opts.optJSONObject("schedule_percent")?.optDouble("booking", 0.0) ?: 0.0)
                 f["office_sales_exec"] = opts.str("sales_exec").orEmpty()
+                // the sales person (the lead's owner) and the lead's channel partner
+                opts.optInt("sales_user_id").takeIf { it > 0 }?.let { f["sales_user_id"] = it.toString() }
+                opts.optJSONObject("lead")?.optInt("cp_id")?.takeIf { it > 0 }?.let { cp ->
+                    f["cp_id"] = cp.toString()
+                    opts.objs("partners").firstOrNull { it.optInt("id") == cp }?.let { f["office_broker"] = it.optString("name") }
+                }
                 opts.optJSONObject("charges")?.let { c -> c.keys().forEach { k -> if (!c.isNull(k)) f[k] = money2(c.optDouble(k)) } }
             }
             o = opts
@@ -259,6 +265,7 @@ fun BookingFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, lead:
     fun body(draft: Boolean): JSONObject {
         val j = JSONObject()
         f.forEach { (k, v) -> val t = v.trim(); if (t.isNotEmpty() && k !in DocChecks.map { it.first } && k != "loan_required" && k != "existing_loan") j.put(k, t) }
+        if (f["cp_id"] == "") j.put("cp_id", JSONObject.NULL)          // the partner was taken off
         DocChecks.forEach { (k, _) -> j.put(k, if (f[k] == "1") 1 else 0) }
         j.put("loan_required", if (f["loan_required"] == "1") 1 else 0); j.put("existing_loan", if (f["existing_loan"] == "1") 1 else 0)
         if (isPlot && plotRows.isNotEmpty()) {
@@ -271,7 +278,7 @@ fun BookingFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, lead:
     fun parts(draft: Boolean): List<com.example.gavanhomes.data.FormPart> {
         val j = body(draft)
         val out = mutableListOf<com.example.gavanhomes.data.FormPart>()
-        j.keys().forEach { k -> out.add(com.example.gavanhomes.data.FormPart(k, value = j.get(k).toString())) }
+        j.keys().forEach { k -> out.add(com.example.gavanhomes.data.FormPart(k, value = if (j.isNull(k)) "" else j.get(k).toString())) }
         picked.forEach { (k, p) -> out.add(com.example.gavanhomes.data.FormPart(k, fileName = p.name, mime = p.mime, bytes = p.bytes)) }
         return out
     }
@@ -281,6 +288,7 @@ fun BookingFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, lead:
         if (f["applicant_name"].isNullOrBlank()) e["applicant_name"] = "Enter the applicant's full name."
         if (!Regex("^\\d{10}$").matches(f["applicant_mobile"].orEmpty())) e["applicant_mobile"] = "Enter a 10-digit mobile number."
         if (f["booking_date"].isNullOrBlank()) e["booking_date"] = "Pick the booking date."
+        if (!draft && (id == null || wasDraft) && opts.optBoolean("sales_required") && f["sales_user_id"].isNullOrBlank()) e["sales_user_id"] = "Choose the sales person who gets the credit (Office use)."
         f["applicant_alt_mobile"]?.takeIf { it.isNotBlank() && !Regex("^\\d{10}$").matches(it) }?.let { e["applicant_alt_mobile"] = "Must be a 10-digit number." }
         f["co_mobile"]?.takeIf { it.isNotBlank() && !Regex("^\\d{10}$").matches(it) }?.let { e["co_mobile"] = "Must be a 10-digit number." }
         listOf("applicant_pan", "co_pan").forEach { k -> f[k]?.takeIf { it.isNotBlank() && !Regex("^[A-Z]{5}[0-9]{4}[A-Z]$").matches(it.uppercase()) }?.let { e[k] = "Format ABCDE1234F." } }
@@ -450,7 +458,10 @@ fun BookingFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, lead:
                 }
                 Card("Office use") {
                     T("office_booking_id", "Booking ID"); T("office_unit_code", "Unit code"); T("office_status", "Office status")
-                    T("office_sales_exec", "Sales executive"); T("office_sales_mgr", "Sales manager"); T("office_broker", "Broker"); T("office_rera_agent", "RERA agent reg. no."); Am("office_commission", "Commission % (0–100)") {}
+                    PickerField("Sales person *", opts.objs("sales_people").firstOrNull { it.optInt("id").toString() == f["sales_user_id"] }?.optString("name") ?: f["office_sales_exec"]?.takeIf { it.isNotBlank() }, errors["sales_user_id"]) { sheet = "sales" }
+                    T("office_sales_mgr", "Sales manager")
+                    PickerField("Channel partner", opts.objs("partners").firstOrNull { it.optInt("id").toString() == f["cp_id"] }?.let { it.optString("code") + " · " + it.optString("name") } ?: "None", errors["cp_id"]) { sheet = "partner" }
+                    T("office_broker", "Broker"); T("office_rera_agent", "RERA agent reg. no."); Am("office_commission", "Commission % (0–100)") {}
                     T("office_remarks", "Office remarks")
                     Input("Remarks", f["remarks"].orEmpty(), { f["remarks"] = it }, errors["remarks"], singleLine = false)
                 }
@@ -486,6 +497,12 @@ fun BookingFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, lead:
                 }
             }
         }
+    }
+    if (sheet == "sales") ChoiceSheet("Sales person", opts.objs("sales_people").map { Choice(it.optInt("id").toString(), it.optString("name")) }, f["sales_user_id"], b, onClose = { sheet = null }) { picked_ ->
+        f["sales_user_id"] = picked_; f["office_sales_exec"] = opts.objs("sales_people").firstOrNull { it.optInt("id").toString() == picked_ }?.optString("name").orEmpty(); sheet = null
+    }
+    if (sheet == "partner") ChoiceSheet("Channel partner", opts.objs("partners").map { Choice(it.optInt("id").toString(), it.optString("code") + " · " + it.optString("name")) }, f["cp_id"], b, allowNone = true, onClose = { sheet = null }) { picked_ ->
+        f["cp_id"] = picked_; opts.objs("partners").firstOrNull { it.optInt("id").toString() == picked_ }?.let { f["office_broker"] = it.optString("name") }; sheet = null
     }
     if (sheet == "mode") ChoiceSheet("Payment mode", opts.optJSONArray("payment_modes")?.let { a -> (0 until a.length()).map { Choice(a.getString(it), a.getString(it)) } }.orEmpty().filter { !(plotBooking() && it.value.contains("cash", ignoreCase = true)) }, f["payment_mode"], b, allowNone = true, onClose = { sheet = null }) { f["payment_mode"] = it; sheet = null }
 }

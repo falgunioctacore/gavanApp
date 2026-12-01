@@ -86,7 +86,8 @@ private fun levelColor(name: String?) = when (name) { "Bronze" -> Color(0xFFB07A
  * with a reason, the partner's page with the Annual League (level, brokerage %, rupees left for the next level), leads / visits / bookings / business,
  * commission earned / paid / payable with its monthly statement, the leaderboard, and a WhatsApp update to partners who have not opted out.
  * [projectUuid] shows the numbers of that project only (null = all projects — the central list).
- * Data: GET /cp-center · /cp-center/{id} · /cp-center/leaderboard; POST …/approve · reject · payments · broadcast.
+ * Commission (rule, payable list, payouts with TDS) and the sent-updates log are in ChannelPartnerMoney.kt.
+ * Data: GET /cp-center · /cp-center/{id} · /cp-center/leaderboard; POST …/approve · reject · broadcast.
  */
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
@@ -96,7 +97,7 @@ fun ChannelPartnerScreen(api: ApiClient, b: Branding, projectUuid: String?, vers
     var data by remember { mutableStateOf<JSONObject?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
-    var tab by remember { mutableStateOf("all") }                   // all · pending · approved · inactive · rejected · board
+    var tab by remember { mutableStateOf("all") }                   // all · pending · approved · inactive · rejected · money · sent · board
     var open by remember { mutableStateOf<Int?>(null) }
     var adding by remember { mutableStateOf(false) }
     var broadcast by remember { mutableStateOf(false) }
@@ -127,6 +128,8 @@ fun ChannelPartnerScreen(api: ApiClient, b: Branding, projectUuid: String?, vers
             listOf("pending" to "Waiting", "approved" to "Approved", "inactive" to "Inactive", "rejected" to "Rejected").forEach { (k, l) ->
                 Chip("$l ${counts.optInt(k, 0)}", tab == k, if (k == "pending" && counts.optInt(k, 0) > 0) InvAmber else b.base) { tab = k }
             }
+            if (can.optBoolean("view_commission")) Chip("Commission", tab == "money", b.base) { tab = "money" }
+            Chip("Sent updates", tab == "sent", b.base) { tab = "sent" }
             Chip("Leaderboard", tab == "board", b.base) { tab = "board" }
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -137,6 +140,8 @@ fun ChannelPartnerScreen(api: ApiClient, b: Branding, projectUuid: String?, vers
         }
 
         if (tab == "board") Leaderboard(api, b) { open = it }
+        else if (tab == "money") CommissionTab(api, b) { open = it }
+        else if (tab == "sent") SentUpdatesTab(api, b, projectUuid)
         else {
             if (rows.isEmpty()) Text(when (tab) { "pending" -> "No registrations waiting."; "all" -> "No partners yet. Share the registration link or add one."; else -> "No partners here." }, color = KitMuted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(36.dp))
             rows.forEach { r ->
@@ -225,7 +230,6 @@ private fun PartnerPage(api: ApiClient, b: Branding, id: Int, projectUuid: Strin
     var error by remember { mutableStateOf<String?>(null) }
     var reject by remember { mutableStateOf(false) }
     var reason by remember { mutableStateOf("") }
-    var pay by remember { mutableStateOf(false) }
     var edit by remember { mutableStateOf(false) }
     var askDelete by remember { mutableStateOf(false) }
     val q = if (projectUuid != null) "?project=$projectUuid" else ""
@@ -288,18 +292,13 @@ private fun PartnerPage(api: ApiClient, b: Branding, id: Int, projectUuid: Strin
             Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(18.dp)).background(KitCard).padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row { Stat("Leads given", s.optInt("leads").toString(), Modifier.weight(1f)); Stat("Site visits", s.optInt("site_visits").toString(), Modifier.weight(1f)); Stat("Bookings", s.optInt("bookings").toString(), Modifier.weight(1f)) }
                 Row { Stat("Business", cr(s.optDouble("business")), Modifier.weight(1f)); Stat("Earned", cr(s.optDouble("earned")), Modifier.weight(1f)); Stat("Paid", cr(s.optDouble("paid")), Modifier.weight(1f)) }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text(cr(s.optDouble("payable")), fontWeight = FontWeight.ExtraBold, color = InvAmber, fontSize = 18.sp); Text("Commission payable", color = KitMuted, fontSize = 11.sp) }
-                    if (can?.optBoolean("commission") == true) Text("+ Record payment", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.clip(RoundedCornerShape(12.dp)).background(b.base).clickable { pay = true }.padding(horizontal = 14.dp, vertical = 10.dp))
-                }
                 Text("Business counts bookings of this partner's leads that have received their agreement-stage payment (at most 20% of the sale). A cancelled booking is taken off automatically.", color = KitMuted, fontSize = 11.sp)
             }
+            if (can?.optBoolean("view_commission") == true) PartnerCommission(api, b, id, attempt, onChanged)
             val st = x.objs("statement")
             if (st.isNotEmpty()) Card("Commission statement", "Month by month") {
                 st.forEach { m -> Fact(m.optString("month") + " · ${m.optInt("bookings")} booking${if (m.optInt("bookings") == 1) "" else "s"} · ${cr(m.optDouble("value"))} @ ${m.optDouble("pct")}%", "payable ${cr(m.optDouble("payable"))} · paid ${cr(m.optDouble("paid"))} · balance ${cr(m.optDouble("balance"))}") }
             }
-            val pays = x.objs("payments")
-            if (pays.isNotEmpty()) Card("Brokerage paid") { pays.forEach { p -> Fact((prettyDay(p.str("date")) ?: "") + (p.str("mode")?.let { " · $it" } ?: "") + (p.str("reference")?.let { " · $it" } ?: ""), cr(p.optDouble("amount"))) } }
             val leads = x.objs("recent_leads")
             if (leads.isNotEmpty()) Card("Leads given", "Newest first") { leads.forEach { l -> Fact(l.optString("name") + " · " + (l.str("status") ?: "New"), (l.str("at") ?: "") + if (l.optBoolean("booked")) " · Booked" else "") } }
         }
@@ -336,7 +335,6 @@ private fun PartnerPage(api: ApiClient, b: Branding, id: Int, projectUuid: Strin
                     modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (reason.isBlank()) Color(0xFFC9C7C2) else KitDanger).clickable(enabled = reason.isNotBlank()) { reject = false; act("/cp-center/$id/reject", JSONObject().put("reason", reason.trim()), "Rejected") }.padding(vertical = 14.dp))
             }
         }
-        if (pay) PaymentSheet(api, id, s.optDouble("payable"), onDismiss = { pay = false }, onSaved = { pay = false; attempt++; onChanged() })
         if (edit) PartnerForm(api, b, x, onDismiss = { edit = false }, onSaved = { edit = false; attempt++; onChanged() })
     }
 }
@@ -356,52 +354,28 @@ private fun Action(text: String, tint: Color, onClick: () -> Unit) {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PaymentSheet(api: ApiClient, id: Int, payable: Double, onDismiss: () -> Unit, onSaved: () -> Unit) {
-    val scope = rememberCoroutineScope()
-    var amount by remember { mutableStateOf(if (payable > 0) payable.toLong().toString() else "") }
-    var date by remember { mutableStateOf(java.time.LocalDate.now().toString()) }
-    var mode by remember { mutableStateOf("NEFT") }
-    var ref by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = KitPage) {
-        Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("Record brokerage paid", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = KitInk)
-            Input("Amount (₹)", amount, { amount = it.filter { c -> c.isDigit() || c == '.' } }, keyboard = KeyboardType.Decimal)
-            Input("Date (yyyy-mm-dd)", date, { date = it })
-            Input("Mode (NEFT, cheque, UPI…)", mode, { mode = it }); Input("Reference / UTR", ref, { ref = it })
-            Text(if (busy) "Saving…" else "Save payment", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (amount.toDoubleOrNull() ?: 0.0 > 0 && !busy) KitGood else Color(0xFFC9C7C2)).clickable(enabled = (amount.toDoubleOrNull() ?: 0.0) > 0 && !busy) {
-                    busy = true
-                    scope.launch {
-                        try { withContext(Dispatchers.IO) { api.send("POST", "/cp-center/$id/payments", JSONObject().put("amount", amount.toDouble()).put("paid_on", date).put("mode", mode).put("reference", ref)) }; AppToast.show("Payment recorded"); onSaved() }
-                        catch (e: Exception) { AppToast.show(e.message ?: "Could not save") }
-                        busy = false
-                    }
-                }.padding(vertical = 14.dp))
-        }
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
 private fun UpdateSheet(api: ApiClient, onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var text by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf(false) }
+    fun send() {
+        busy = true
+        scope.launch {
+            try { val r = withContext(Dispatchers.IO) { api.send("POST", "/cp-center/broadcast", JSONObject().put("message", text.trim())) }; AppToast.show(r.optString("message")); onDismiss() }
+            catch (e: Exception) { AppToast.show(e.message ?: "Could not send") }
+            busy = false
+        }
+    }
+    if (confirm) com.example.gavanhomes.ui.common.SwalConfirm(title = "Send to all partners?", text = text.trim() + "\n\nTo stop these updates: (a personal link for each partner)", confirmText = "Send",
+        onConfirm = { confirm = false; send() }, onCancel = { confirm = false })
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = KitPage) {
         Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Text("WhatsApp update to partners", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = KitInk)
             Text("Goes to every approved partner with WhatsApp who has not opted out. A link to stop the updates is added.", color = KitMuted, fontSize = 12.sp)
             Input("Message", text, { text = it }, singleLine = false)
             Text(if (busy) "Sending…" else "Send to all", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (text.isBlank() || busy) Color(0xFFC9C7C2) else KitInk).clickable(enabled = text.isNotBlank() && !busy) {
-                    busy = true
-                    scope.launch {
-                        try { val r = withContext(Dispatchers.IO) { api.send("POST", "/cp-center/broadcast", JSONObject().put("message", text.trim())) }; AppToast.show(r.optString("message")); onDismiss() }
-                        catch (e: Exception) { AppToast.show(e.message ?: "Could not send") }
-                        busy = false
-                    }
-                }.padding(vertical = 14.dp))
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (text.isBlank() || busy) Color(0xFFC9C7C2) else KitInk).clickable(enabled = text.isNotBlank() && !busy) { confirm = true }.padding(vertical = 14.dp))
         }
     }
 }

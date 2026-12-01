@@ -59,6 +59,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.gavanhomes.data.ApiClient
@@ -254,7 +255,7 @@ Card("Files", if (files.isEmpty()) "Documents for this target" else "${files.siz
                         Card("Details") {
                             Fact("Target no.", d.str("target_no"))
                             Fact("Type", d.str("target_type"))
-                            Fact("Target value", d.str("target_value"))
+                            Fact("Target value", d.str("target_value_text") ?: d.str("target_value"))
                             Fact("Category", d.str("category"))
                             Fact("Lead employee", d.str("lead_employee"))
                             Fact("Budget code", d.str("budget_code"))
@@ -391,6 +392,8 @@ fun TargetFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack
     var departmentId by remember { mutableIntStateOf(0) }
     var type by remember { mutableStateOf("") }
     var value by remember { mutableStateOf("") }
+    var valueUnit by remember { mutableStateOf("rupees") }             // ₹ · count · sq.ft
+    var oldValue by remember { mutableStateOf("") }                    // a value typed in words on an older target
     var source by remember { mutableStateOf("") }                      // where the progress comes from ("" = typed in by hand)
     var leadId by remember { mutableIntStateOf(0) }
     var budget by remember { mutableStateOf("") }
@@ -407,7 +410,11 @@ fun TargetFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack
     // which dropdown is open: "category" | "department" | "lead" | "people"
     var sheet by remember { mutableStateOf<String?>(null) }
     var initial by remember { mutableStateOf<List<Any>?>(null) }
-    fun snapshot(): List<Any> = listOf(name, description, priority, start, due, statusId, progress.toInt(), categoryId, departmentId, type, value, source, leadId, budget, tower, unit, bonus, gps, photo, tier, people)
+    fun snapshot(): List<Any> = listOf(name, description, priority, start, due, statusId, progress.toInt(), categoryId, departmentId, type, value, valueUnit, source, leadId, budget, tower, unit, bonus, gps, photo, tier, people)
+    // a sales or collection target has no tower or floor, no GPS / photo proof and no four-step approval
+    fun salesTarget(): Boolean = source.isNotBlank() || options?.objs("departments")?.firstOrNull { it.optInt("id") == departmentId }?.optString("name")
+        ?.let { Regex("sales|crm|marketing|collection|finance|account", RegexOption.IGNORE_CASE).containsMatchIn(it) } == true
+    fun sourceUnit(): String? = options?.objs("sources")?.firstOrNull { it.optString("key") == source }?.optString("unit")
 
     LaunchedEffect(attempt) {
         loadError = null
@@ -417,7 +424,10 @@ fun TargetFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack
                 val d = withContext(Dispatchers.IO) { api.detail("/target-center/$id") }
                 name = d.optString("name"); description = d.str("description").orEmpty(); priority = d.str("priority") ?: "Medium"
                 start = d.str("start_date").orEmpty().take(10); due = d.str("due_date").orEmpty().take(10); statusId = d.optInt("status_id"); progress = d.optInt("progress").toFloat()
-                categoryId = d.optInt("category_id"); departmentId = d.optInt("department_id"); type = d.str("target_type").orEmpty(); value = d.str("target_value").orEmpty()
+                categoryId = d.optInt("category_id"); departmentId = d.optInt("department_id"); type = d.str("target_type").orEmpty()
+                val stored = d.str("target_value").orEmpty()
+                if (stored.isBlank() || stored.toDoubleOrNull() != null) value = stored.removeSuffix(".0") else oldValue = stored
+                valueUnit = d.str("target_unit") ?: "rupees"
                 source = d.str("progress_source").orEmpty(); leadId = d.optInt("lead_employee_id"); budget = d.str("budget_code").orEmpty(); tower = d.str("tower_block").orEmpty(); unit = d.str("unit_floor").orEmpty(); bonus = d.str("bonus").orEmpty()
                 gps = d.optBoolean("gps_verification_required"); photo = d.optBoolean("mandatory_photo_uploads"); tier = d.optBoolean("four_tier_approvals_required")
                 people = d.optJSONArray("assignee_ids")?.let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() } ?: emptySet()
@@ -431,15 +441,20 @@ fun TargetFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack
         val problems = mutableMapOf<String, String>()
         if (name.isBlank()) problems["name"] = "Enter a target name"
         if (description.isBlank()) problems["description"] = "Enter a description"
-        if (start.isNotBlank() && due.isNotBlank() && due < start) problems["due_date"] = "Due date must be on or after the start date"
+        if (start.isBlank()) problems["start_date"] = "Choose the start date"
+        if (due.isBlank()) problems["due_date"] = "Choose the due date"
+        else if (start.isNotBlank() && due < start) problems["due_date"] = "Due date must be on or after the start date"
+        if (value.isNotBlank() && (com.example.gavanhomes.ui.targets.parseAmount(value) ?: 0.0) <= 0.0) problems["target_value"] = "Enter the target value as a number above zero"
+        if (source.isNotBlank() && value.isBlank()) problems["target_value"] = "Enter the target number, so progress can be counted"
+        if (budget.isNotBlank() && (budget.toDoubleOrNull() ?: -1.0) < 0) problems["budget_code"] = "Enter the budget as a number, zero or more"
         if (problems.isNotEmpty()) { errors = problems; banner = problems.values.first(); return }
         val nul = JSONObject.NULL
         val body = JSONObject().put("name", name.trim()).put("description", description.trim()).put("priority", priority)
             .put("start_date", start.ifBlank { nul }).put("due_date", due.ifBlank { nul })
             .put("category_id", if (categoryId > 0) categoryId else nul).put("department_id", if (departmentId > 0) departmentId else nul)
-            .put("target_type", type.ifBlank { nul }).put("target_value", value.ifBlank { nul }).put("progress_source", source.ifBlank { nul }).put("lead_employee_id", if (leadId > 0) leadId else nul)
-            .put("budget_code", budget.ifBlank { nul }).put("tower_block", tower.ifBlank { nul }).put("unit_floor", unit.ifBlank { nul }).put("bonus", bonus.ifBlank { nul })
-            .put("gps_verification_required", gps).put("mandatory_photo_uploads", photo).put("four_tier_approvals_required", tier)
+            .put("target_type", type.ifBlank { nul }).put("target_value", value.ifBlank { oldValue.takeIf { it.isNotBlank() && source.isBlank() } ?: nul }).put("target_unit", sourceUnit() ?: valueUnit).put("progress_source", source.ifBlank { nul }).put("lead_employee_id", if (leadId > 0) leadId else nul)
+            .put("budget_code", budget.ifBlank { nul }).put("tower_block", if (salesTarget()) nul else tower.ifBlank { nul }).put("unit_floor", if (salesTarget()) nul else unit.ifBlank { nul }).put("bonus", bonus.ifBlank { nul })
+            .put("gps_verification_required", gps && !salesTarget()).put("mandatory_photo_uploads", photo && !salesTarget()).put("four_tier_approvals_required", tier && !salesTarget())
             .put("assignee_id", JSONArray(people.sorted()))
         if (editing) { if (statusId > 0) body.put("status_id", statusId); body.put("progress", progress.toInt()) }
         errors = emptyMap(); banner = null; saving = true
@@ -468,7 +483,10 @@ fun TargetFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack
             loadError != null -> com.example.gavanhomes.ui.common.EstateError(loadError, modifier = Modifier.weight(1f).fillMaxWidth().padding(24.dp), onRetry = { attempt++ })
             o == null -> Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) { com.example.gavanhomes.ui.common.EstateLoader(b.base) }
             else -> {
-                val peopleAll = o.objs("people")
+                // the team of the chosen department (everyone when nobody is in it)
+                val everyone = o.objs("people")
+                val peopleAll = everyone.filter { departmentId > 0 && it.optInt("department_id") == departmentId }.ifEmpty { everyone }
+                    .let { shown -> shown + everyone.filter { p -> (p.optInt("id") in people || p.optInt("id") == leadId) && shown.none { it.optInt("id") == p.optInt("id") } } }
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
                     Column(Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(vertical = 8.dp)) {
                         banner?.let { Text("• $it", color = KitDanger, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(KitDanger.copy(alpha = .1f)).padding(12.dp)) }
@@ -485,7 +503,6 @@ fun TargetFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack
                                 Box(Modifier.weight(1f)) { PickerField("Start date", prettyDay(start), errors["start_date"]) { pickDate(start) { start = it } } }
                                 Box(Modifier.weight(1f)) { PickerField("Due date", prettyDay(due), errors["due_date"]) { pickDate(due) { due = it } } }
                             }
-                            if (start.isNotBlank() || due.isNotBlank()) Text("Clear dates", color = KitMuted, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.clickable { start = ""; due = "" })
                         }
 
                         Card("Target", "Type, value and where it applies") {
@@ -494,8 +511,12 @@ fun TargetFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack
                                 Pick("None", type.isEmpty(), KitMuted) { type = "" }
                                 (o.optJSONArray("types")?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()).forEach { tp -> Pick(tp, type == tp, Blue) { type = tp } }
                             }
-                            Input("Target value (₹ or a number — e.g. 10 Cr, 50 L, 1,00,00,000)", value, { value = it }, errors["target_value"])
-                            com.example.gavanhomes.ui.targets.parseAmount(value)?.let { Text("= " + com.example.gavanhomes.ui.targets.amountText(it, "rupees"), color = KitGood, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                            Input("Target value (a number — e.g. 12, 10 Cr, 50 L)", value, { value = it }, errors["target_value"])
+                            com.example.gavanhomes.ui.targets.parseAmount(value)?.let { Text("= " + com.example.gavanhomes.ui.targets.amountText(it, sourceUnit() ?: valueUnit), color = KitGood, fontWeight = FontWeight.Bold, fontSize = 13.sp) }
+                            if (oldValue.isNotBlank() && value.isBlank()) Text("Typed earlier: \"$oldValue\". It stays until you enter a number.", color = KitMuted, fontSize = 12.sp)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                o.objs("units").forEach { u -> Pick(u.optString("label"), (sourceUnit() ?: valueUnit) == u.optString("key"), Blue) { if (sourceUnit() == null) valueUnit = u.optString("key") } }
+                            }
                             Label("Progress comes from")
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Pick("By hand", source.isEmpty(), KitMuted) { source = "" }
@@ -503,8 +524,8 @@ fun TargetFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack
                             }
                             PickerField("Category", o.objs("categories").firstOrNull { it.optInt("id") == categoryId }?.optString("name")) { sheet = "category" }
                             PickerField("Department", o.objs("departments").firstOrNull { it.optInt("id") == departmentId }?.optString("name")) { sheet = "department" }
-                            Input("Budget code", budget, { budget = it })
-                            if (!o.optBoolean("plot")) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Input("Allocated budget (₹)", budget, { budget = it.filter { c -> c.isDigit() || c == '.' } }, errors["budget_code"], keyboard = KeyboardType.Decimal)
+                            if (!o.optBoolean("plot") && !salesTarget()) Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Box(Modifier.weight(1f)) { Input("Tower / block", tower, { tower = it }) }
                                 Box(Modifier.weight(1f)) { Input("Unit / floor", unit, { unit = it }) }
                             }
@@ -517,7 +538,7 @@ fun TargetFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack
                             PickerField("Assign to", chosen.takeIf { it.isNotEmpty() }?.let { if (it.size <= 2) it.joinToString(", ") else "${it.take(2).joinToString(", ")} +${it.size - 2}" }) { sheet = "people" }
                         }
 
-                        Card("Requirements") {
+                        if (!salesTarget()) Card("Requirements") {
                             Flag("GPS verification required", gps, b.base) { gps = it }
                             Flag("Mandatory photo uploads", photo, b.base) { photo = it }
                             Flag("Four-tier approvals required", tier, b.base) { tier = it }

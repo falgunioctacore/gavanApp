@@ -191,8 +191,10 @@ fun PartnerUpdateTab(api: ApiClient, b: Branding) {
     var d by remember { mutableStateOf<JSONObject?>(null) }
     var note by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
+    var confirm by remember { mutableStateOf(false) }
+    var sentAgain by remember { androidx.compose.runtime.mutableIntStateOf(0) }
     ProjectPicker(api, b, uuid) { uuid = it; d = null }
-    LaunchedEffect(uuid) {
+    LaunchedEffect(uuid, sentAgain) {
         val u = uuid ?: return@LaunchedEffect
         error = null
         try { d = withContext(Dispatchers.IO) { api.detail("/projects/$u/cp-update") } } catch (e: Exception) { error = e.message ?: "Could not load" }
@@ -202,15 +204,31 @@ fun PartnerUpdateTab(api: ApiClient, b: Branding) {
         Text("${s.optInt("approved")} approved · ${s.optInt("pending")} pending · ${s.optInt("opted_out")} opted out · ${s.optInt("available")} unit(s) available", color = KitMuted, fontSize = 13.sp)
         Input("Message to partners", note, { note = it.take(600) }, singleLine = false)
         Text("${note.length}/600", color = KitMuted, fontSize = 11.sp)
+        if (note.isBlank()) Text("Message is required.", color = KitMuted, fontSize = 12.sp)
+        else Text("Each partner will receive:\n\n" + preview(s, note), color = KitInk, fontSize = 13.sp)
         Primary("Send to partners", b) {
-            if (note.isBlank()) { AppToast.show("Write the message first"); return@Primary }
-            scope.launch {
-                try { val r = withContext(Dispatchers.IO) { api.send("POST", "/projects/$uuid/cp-update", JSONObject().put("note", note)) }; AppToast.show(r.optString("message", "Sent")); note = "" }
-                catch (e: Exception) { AppToast.show(e.message ?: "Could not send") }
-            }
+            if (note.isBlank()) { AppToast.show("Message is required"); return@Primary }
+            confirm = true
         }
     }
+    if (confirm) com.example.gavanhomes.ui.common.SwalConfirm(title = "Send to ${s.optInt("eligible")} partner(s)?", text = preview(s, note), confirmText = "Send",
+        onCancel = { confirm = false },
+        onConfirm = {
+            confirm = false
+            scope.launch {
+                try { val r = withContext(Dispatchers.IO) { api.send("POST", "/projects/$uuid/cp-update", JSONObject().put("note", note.trim())) }; AppToast.show(r.optString("message", "Sent")); note = "" }
+                catch (e: Exception) { AppToast.show(e.message ?: "Could not send") }
+                sentAgain++
+            }
+        })
+    Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(10.dp)) {
+        Text("Sent updates", color = KitInk, fontSize = 15.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.ExtraBold)
+        com.example.gavanhomes.ui.cp.SentUpdates(api, b, s.optJSONArray("history")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty(), true) { sentAgain++ }
+    }
 }
+
+/** The message as a partner receives it. */
+private fun preview(s: JSONObject, note: String): String = s.optString("header") + "\n" + note.trim() + "\n\n" + s.optString("footer")
 
 // ───────────────────────────── booking: change unit / name, letters ─────────────────────────────
 

@@ -146,7 +146,7 @@ fun LeadImportSheet(api: ApiClient, b: Branding, uuid: String, options: JSONObje
 
     val lists = options?.objs("lists").orEmpty()
     val sources = options?.optJSONArray("sources")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty().filter { it != "Import" }
-    var listId by remember { mutableStateOf(lists.singleOrNull()?.optInt("id") ?: 0) }
+    var listId by remember { mutableStateOf(options?.optInt("default_list_id")?.takeIf { it > 0 } ?: lists.singleOrNull()?.optInt("id") ?: 0) }
     var source by remember { mutableStateOf("") }
     var rows by remember { mutableStateOf<List<ImportRow>>(emptyList()) }
     var fileName by remember { mutableStateOf<String?>(null) }
@@ -182,11 +182,10 @@ fun LeadImportSheet(api: ApiClient, b: Branding, uuid: String, options: JSONObje
     }
 
     fun send(list: List<ImportRow>) {
-        if (listId <= 0) { problem = "Choose the lead list these leads go into."; return }
         busy = true; problem = null
         scope.launch {
             try {
-                val body = JSONObject().put("list_id", listId).put("lead_source", source.ifBlank { "Import" })
+                val body = JSONObject().put("list_id", if (listId > 0) listId else JSONObject.NULL).put("lead_source", source.ifBlank { "Import" })
                     .put("rows", JSONArray(list.map { r -> JSONObject().also { o -> r.fields.forEach { (k, v) -> o.put(k, v) } } }))
                 val r = withContext(Dispatchers.IO) { api.send("POST", "/projects/$uuid/lead-center/import", body) }
                 result = r; AppToast.show(r.optString("message")); if (r.optJSONObject("data")?.optInt("added", 0) ?: 0 > 0) onDone()
@@ -232,7 +231,7 @@ fun LeadImportSheet(api: ApiClient, b: Branding, uuid: String, options: JSONObje
 
                 Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()).padding(top = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("LEAD LIST", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KitMuted, letterSpacing = 0.6.sp)
-                    if (lists.isEmpty()) Text("This project has no lead list yet — create one under Lists first.", color = KitDanger, fontSize = 13.sp)
+                    if (lists.isEmpty()) Text("The leads go into the “General” list.", color = KitDanger, fontSize = 13.sp)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         lists.forEach { l -> Chip(l.optString("name"), listId == l.optInt("id")) { listId = l.optInt("id") } }
                     }

@@ -108,6 +108,7 @@ fun LeadDetailScreen(api: ApiClient, b: Branding, id: Int, version: Int, onBack:
     var busy by remember { mutableStateOf(false) }
     var askDelete by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<String?>(null) }                  // "assign"
+    var stage by remember { mutableStateOf<Pair<String, String>?>(null) }    // a status / label picked, waiting for its remark
     var followupSheet by remember { mutableStateOf<JSONObject?>(null) }      // the follow-up being edited, or an empty object to add
     var statusFor by remember { mutableStateOf<JSONObject?>(null) }
     var deleteFollowup by remember { mutableStateOf<JSONObject?>(null) }
@@ -175,6 +176,10 @@ fun LeadDetailScreen(api: ApiClient, b: Branding, id: Int, version: Int, onBack:
 
                 when (tab) {
                     0 -> {
+                        x.str("staff_number")?.let { who ->
+                            Text("⚠ This mobile belongs to $who (staff). Check the number.", color = KitDanger, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(KitDanger.copy(alpha = .1f)).padding(12.dp))
+                        }
                         Card("Contact") {
                             x.str("phone")?.let { PhoneActions(it) }
                             x.str("alt_phone")?.let { Label("Alternate number"); PhoneActions(it) }
@@ -201,6 +206,11 @@ fun LeadDetailScreen(api: ApiClient, b: Branding, id: Int, version: Int, onBack:
                             Fact("Lead list", x.str("list"))
                             Fact("Source", x.str("source"))
                             Fact("Interested in", x.str("interested_in"))
+                            Fact("Preferred plot", x.str("preferred_plot"))
+                            Fact("Plot size", x.str("plot_size"))
+                            Fact("Budget", x.str("budget")?.toDoubleOrNull()?.let { "₹" + java.text.NumberFormat.getIntegerInstance(java.util.Locale("en", "IN")).format(it) })
+                            Fact("Site visit", prettyDay(x.str("visit_date")))
+                            Fact("Lost because", x.str("lost_reason"))
                             x.optJSONObject("cp")?.let { c -> Fact("Channel partner", c.optString("code") + " · " + c.optString("name") + (x.str("cp_at")?.let { t -> " · tagged $t" } ?: "")) } ?: x.str("cp_name")?.let { Fact("Channel partner", "$it (not registered)") }
                             Fact("Customer", x.str("customer"))
                             Fact("Created", listOfNotNull(prettyDay(x.str("created_at")), x.str("created_by")?.let { "by $it" }).joinToString(" "))
@@ -242,9 +252,13 @@ fun LeadDetailScreen(api: ApiClient, b: Branding, id: Int, version: Int, onBack:
             ScrollTopButton(pageScroll)
         }
 
-        if (sheet == "status") ChoiceSheet("Status", options?.objs("statuses").orEmpty().map { Choice(it.optString("name"), it.optString("name"), tint(it.str("color"))) }, x.str("status"), b, onClose = { sheet = null }) { sheet = null; if (it != x.optString("status")) quick("Status changed", "status" to it) }
-        if (sheet == "label") ChoiceSheet("Label", options?.objs("labels").orEmpty().map { Choice(it.optString("name"), it.optString("name"), labelTintOf(options, it.optString("name"))) }, x.str("label"), b, allowNone = true, onClose = { sheet = null }) { sheet = null; if (it != x.optString("label")) quick("Label changed", "label" to it.ifBlank { null }) }
-        if (sheet == "assign") PersonChoiceSheet("Assign to", options?.objs("users").orEmpty().map { Choice(it.optInt("id").toString(), it.optString("name")) }, x.optInt("assigned_to").takeIf { it > 0 }?.toString(), b, allowNone = true, onClose = { sheet = null }) {
+        if (sheet == "status") ChoiceSheet("Status", options?.objs("statuses").orEmpty().map { Choice(it.optString("name"), it.optString("name"), tint(it.str("color"))) }, x.str("status"), b, onClose = { sheet = null }) { sheet = null; if (it != x.optString("status")) stage = "status" to it }
+        if (sheet == "label") ChoiceSheet("Label", options?.objs("labels").orEmpty().map { Choice(it.optString("name"), it.optString("name"), labelTintOf(options, it.optString("name"))) }, x.str("label"), b, allowNone = true, onClose = { sheet = null }) { sheet = null; if (it != x.optString("label")) { if (it.isBlank()) quick("Label removed", "label" to null) else stage = "label" to it } }
+        stage?.let { (field, value) -> RemarkSheet((if (field == "status") "Status" else "Label") + " → " + value, onClose = { stage = null }) { remark ->
+            stage = null
+            quick(if (field == "status") "Status changed" else "Label changed", field to value, "remark" to remark)
+        } }
+        if (sheet == "assign") PersonChoiceSheet("Assign to", options?.objs("users").orEmpty().map { Choice(it.optInt("id").toString(), it.optString("name")) }, x.optInt("assigned_to").takeIf { it > 0 }?.toString(), b, onClose = { sheet = null }) {
             sheet = null; quick("Assigned", "assigned_to" to it.toIntOrNull())
         }
         followupSheet?.let { f -> FollowupSheet(b, options, f, onClose = { followupSheet = null }) { body ->
@@ -465,20 +479,30 @@ fun LeadFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack: 
     var cpName by remember { mutableStateOf("") }                      // … or a partner who is not registered with us yet
     var dup by remember { mutableStateOf<JSONObject?>(null) }         // this mobile is already a lead: a warning, before a commission dispute starts
     var customInterest by remember { mutableStateOf(false) }          // "Other": what the lead is interested in is typed
+    var plotSize by remember { mutableStateOf("") }
+    var plotUnit by remember { mutableStateOf("sq.ft") }
+    var oldPlotSize by remember { mutableStateOf("") }                 // a size typed before there was a number and a unit
+    var unitId by remember { mutableIntStateOf(0) }                    // the preferred plot, picked from inventory
+    var preferred by remember { mutableStateOf("") }                   // … or described
+    var forceStaff by remember { mutableStateOf(false) }               // the number is a staff member's: add it anyway
     var initial by remember { mutableStateOf<List<Any>?>(null) }
-    fun snapshot(): List<Any> = listOf(name, phone, alt, email, company, source, interested, listId, status, label, assignee, notes, cpId, cpName)
+    fun snapshot(): List<Any> = listOf(name, phone, alt, email, company, source, interested, listId, status, label, assignee, notes, cpId, cpName, plotSize, plotUnit, unitId, preferred)
     fun s(v: String?) = v?.takeIf { it != "null" }.orEmpty()
 
     LaunchedEffect(attempt) {
         loadError = null
         try {
-            val o = withContext(Dispatchers.IO) { api.detail("/projects/$uuid/lead-center/options") }
-            if (id != null) {
-                val x = withContext(Dispatchers.IO) { api.detail("/lead-center/$id") }
+            val x0 = if (id != null) withContext(Dispatchers.IO) { api.detail("/lead-center/$id") } else null
+            val o = withContext(Dispatchers.IO) { api.detail("/projects/$uuid/lead-center/options" + (x0?.optInt("preferred_inventory_id")?.takeIf { it > 0 }?.let { "?keep_unit=$it" } ?: "")) }
+            if (x0 != null) {
+                val x = x0
+                unitId = x.optInt("preferred_inventory_id"); preferred = if (unitId > 0) "" else s(x.optString("preferred_plot"))
+                plotSize = s(x.optString("plot_size_value")).removeSuffix(".0"); plotUnit = s(x.optString("plot_size_unit")).ifBlank { "sq.ft" }
+                oldPlotSize = if (plotSize.isBlank()) s(x.optString("plot_size")) else ""
                 name = s(x.optString("name")); phone = s(x.optString("phone")); alt = s(x.optString("alt_phone")); email = s(x.optString("email")); company = s(x.optString("company"))
                 source = s(x.optString("source")); interested = s(x.optString("interested_in")); listId = x.optInt("list_id"); status = s(x.optString("status")); label = s(x.optString("label"))
                 assignee = x.optInt("assigned_to"); notes = s(x.optString("notes")); cpId = x.optInt("cp_id"); cpName = s(x.optString("cp_name"))
-            } else if (o.objs("lists").size == 1) listId = o.objs("lists").first().optInt("id")
+            } else listId = o.optInt("default_list_id")
             options = o
         } catch (e: Exception) { loadError = e.message ?: "Could not load the form" }
         initial = snapshot()
@@ -499,11 +523,13 @@ fun LeadFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack: 
         if (!Regex("^\\d{10}$").matches(phone)) problems["phone_number"] = "Enter a 10-digit mobile number."
         if (alt.isNotBlank() && !Regex("^\\d{10}$").matches(alt)) problems["alternate_phone_number"] = "Enter a 10-digit mobile number."
         if (source.isBlank()) problems["lead_source"] = "Enter where the lead came from"
-        if (listId <= 0) problems["list_id"] = "Choose the lead list this lead belongs to."
+        if (plotSize.isNotBlank() && plotSize.toDoubleOrNull() == null) problems["plot_size_value"] = "Enter the plot size as a number."
         if (problems.isNotEmpty()) { errors = problems; banner = problems.values.first(); return }
         val nul = JSONObject.NULL
         val body = JSONObject().put("client_name", name.trim()).put("phone_number", phone).put("alternate_phone_number", alt.ifBlank { nul }).put("email", email.trim().ifBlank { nul })
-            .put("company_name", company.trim().ifBlank { nul }).put("lead_source", source.trim()).put("interested_in", interested.trim().ifBlank { nul }).put("list_id", listId)
+            .put("company_name", company.trim().ifBlank { nul }).put("lead_source", source.trim()).put("interested_in", interested.trim().ifBlank { nul }).put("list_id", if (listId > 0) listId else nul)
+            .put("plot_size_value", plotSize.toDoubleOrNull() ?: nul).put("plot_size_unit", plotUnit)
+            .put("preferred_inventory_id", if (unitId > 0) unitId else nul).apply { if (unitId <= 0) put("preferred_plot", preferred.trim().ifBlank { nul }); if (forceStaff) put("force_duplicate", true) }
             .put("cp_id", if (isCp && cpId > 0) cpId else nul).put("cp_name", if (isCp && cpId <= 0) cpName.trim().ifBlank { nul } else nul)
             .put("status", status.ifBlank { nul }).put("label", label.ifBlank { nul }).put("assigned_to", if (assignee > 0) assignee else nul).put("notes", notes.trim().ifBlank { nul })
         errors = emptyMap(); banner = null; saving = true
@@ -533,7 +559,8 @@ fun LeadFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack: 
 
                         Card("Who is the lead?", "Name and how to reach them") {
                             Input("Client name", name, { name = it }, errors["client_name"])
-                            Input("Mobile number", phone, { phone = it.filter(Char::isDigit).take(10) }, errors["phone_number"], keyboard = KeyboardType.Phone)
+                            Input("Mobile number", phone, { phone = it.filter(Char::isDigit).take(10); forceStaff = false }, errors["phone_number"], keyboard = KeyboardType.Phone)
+                            if (!editing && (forceStaff || errors["phone_number"]?.contains("(staff)") == true)) Pick(if (forceStaff) "✓ Add anyway" else "Add anyway", forceStaff, KitDanger) { forceStaff = !forceStaff }
                             dup?.let { d -> Text("⚠ " + d.optString("message"), color = com.example.gavanhomes.ui.common.KitDanger, fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(com.example.gavanhomes.ui.common.KitDanger.copy(alpha = .1f)).padding(12.dp)) }
                             Input("Alternate number", alt, { alt = it.filter(Char::isDigit).take(10) }, errors["alternate_phone_number"], keyboard = KeyboardType.Phone)
@@ -553,10 +580,19 @@ fun LeadFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack: 
                                 }, errors["cp_id"]) { sheet = "cp" }
                                 if (cpId <= 0 && (cpName.isNotBlank() || customCp)) Input("Partner name (not registered with us)", cpName, { cpName = it })
                             }
-                            PickerField("Lead list", o.objs("lists").firstOrNull { it.optInt("id") == listId }?.optString("name"), errors["list_id"]) { sheet = "list" }
+                            PickerField("Lead list", o.objs("lists").firstOrNull { it.optInt("id") == listId }?.optString("name") ?: "General", errors["list_id"]) { sheet = "list" }
                             val units = o.optJSONArray("units")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
                             if (units.isNotEmpty()) PickerField("Interested in (plot / unit)", interested.ifBlank { null }) { sheet = "interest" }
                             if (units.isEmpty() || customInterest || (interested.isNotBlank() && interested !in units)) Input("Interested in", interested, { interested = it }, singleLine = false)
+                        }
+                        Card("Plot wanted", "Pick from the available inventory, or describe it") {
+                            Input("Plot size", plotSize, { plotSize = it.filter { c -> c.isDigit() || c == '.' }.take(10) }, errors["plot_size_value"], keyboard = KeyboardType.Decimal)
+                            if (oldPlotSize.isNotBlank()) Text("Typed earlier: $oldPlotSize — it stays until you enter a number.", color = KitMuted, fontSize = 12.sp)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                o.optJSONArray("plot_units")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty().forEach { u -> Pick(u, plotUnit == u, b.base) { plotUnit = u } }
+                            }
+                            PickerField("Preferred plot / unit", o.objs("inventory").firstOrNull { it.optInt("id") == unitId }?.optString("label") ?: "Not picked from inventory", errors["preferred_inventory_id"]) { sheet = "unit" }
+                            if (unitId <= 0) Input("Or describe it", preferred, { preferred = it.take(120) })
                         }
                         Card("Status & owner") {
                             Label("Status")
@@ -569,7 +605,8 @@ fun LeadFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack: 
                                 Pick("None", label.isEmpty(), KitMuted) { label = "" }
                                 o.objs("labels").forEach { l -> Pick(l.optString("name"), label == l.optString("name"), labelTintOf(o, l.optString("name"))) { label = l.optString("name") } }
                             }
-                            PickerField("Assigned to", o.objs("users").firstOrNull { it.optInt("id") == assignee }?.optString("name")) { sheet = "assignee" }
+                            PickerField("Assigned to", o.objs("users").firstOrNull { it.optInt("id") == assignee }?.optString("name")
+                                ?: if (editing) "Keep the current owner" else if (o.optBoolean("me_is_sales")) "Me" else "Automatic — next sales person") { sheet = "assignee" }
                         }
                         Card("Notes") { Input("Notes", notes, { notes = it }, singleLine = false) }
                         Spacer(Modifier.height(12.dp))
@@ -585,6 +622,7 @@ fun LeadFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack: 
                 if (sheet == "cp") ChoiceSheet("Channel partner (CP)", o.objs("cps").map { Choice(it.optInt("id").toString(), it.optString("code") + " · " + it.optString("name") + (it.str("firm")?.let { f -> " · $f" } ?: "") + "  ✓ Registered") } + Choice("none", "Not registered with us — type the name"), cpId.takeIf { it > 0 }?.toString(), b, onClose = { sheet = null }) { sheet = null; if (it == "none") { cpId = 0; customCp = true } else { cpId = it.toIntOrNull() ?: 0; cpName = ""; customCp = false } }
                 if (sheet == "interest") ChoiceSheet("Interested in", (listOf("Not decided yet") + (o.optJSONArray("units")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()) + "Other…").map { Choice(it, it) }, interested.takeIf { it.isNotBlank() }, b, onClose = { sheet = null }) { sheet = null; when (it) { "Not decided yet" -> { customInterest = false; interested = "" }; "Other…" -> { customInterest = true; interested = "" }; else -> { customInterest = false; interested = it } } }
                 if (sheet == "list") ChoiceSheet("Lead list", o.objs("lists").map { Choice(it.optInt("id").toString(), it.optString("name")) }, listId.takeIf { it > 0 }?.toString(), b, onClose = { sheet = null }) { sheet = null; listId = it.toIntOrNull() ?: 0 }
+                if (sheet == "unit") ChoiceSheet("Preferred plot / unit", listOf(Choice("0", "Not picked from inventory")) + o.objs("inventory").map { Choice(it.optInt("id").toString(), it.optString("label")) }, unitId.toString(), b, onClose = { sheet = null }) { sheet = null; unitId = it.toIntOrNull() ?: 0 }
                 if (sheet == "assignee") PersonChoiceSheet("Assigned to", o.objs("users").map { Choice(it.optInt("id").toString(), it.optString("name")) }, assignee.takeIf { it > 0 }?.toString(), b, allowNone = true, onClose = { sheet = null }) { sheet = null; assignee = it.toIntOrNull() ?: 0 }
             }
         }

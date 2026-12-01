@@ -183,7 +183,8 @@ fun HodScreen(api: ApiClient, b: Branding, section: Int, onSection: (Int) -> Uni
     LaunchedEffect(loading) { if (!loading) refreshing = false }
     LaunchedEffect(refreshing) { if (refreshing) { kotlinx.coroutines.delay(10_000); refreshing = false } }   // never spin forever
     var customize by remember { mutableStateOf(false) }
-    var targetFor by remember { mutableStateOf<JSONObject?>(null) }
+    var openLead by remember { mutableStateOf<JSONObject?>(null) }    // a delayed follow-up's lead, opened over the portal
+    var editLead by remember { mutableStateOf(false) }
 
     val filter = "$period|$from|$to|$projectId|$reload"
 
@@ -227,6 +228,17 @@ fun HodScreen(api: ApiClient, b: Branding, section: Int, onSection: (Int) -> Uni
     val canTargets = root?.optJSONObject("can")?.optBoolean("targets") == true
     val sec = Secs[section]
 
+    // a lead opened from the delay list: its page (or its form) over the portal; Back returns here
+    openLead?.let { f ->
+        val leadId = f.optInt("lead_id"); val uuid = f.str("project_uuid")
+        if (editLead && uuid != null) com.example.gavanhomes.ui.leads.LeadFormScreen(api, b, uuid, leadId, onBack = { editLead = false }, onSaved = { editLead = false; reload++ })
+        else com.example.gavanhomes.ui.leads.LeadDetailScreen(
+            api, b, leadId, reload, onBack = { openLead = null }, onEdit = { editLead = true },
+            onOpenTask = { toast("Open this task from the project's Tasks tab") }, onChanged = { reload++ }, initialTab = 1,
+        )
+        return
+    }
+
     // Channel partners: the central CP list — a partner registers once and works across all projects
     if (section == CPS) {
         Column(Modifier.fillMaxSize().background(KitPage)) {
@@ -258,7 +270,7 @@ fun HodScreen(api: ApiClient, b: Branding, section: Int, onSection: (Int) -> Uni
             val q = search.trim()
             val staff = d.objects("staff").filter { q.isEmpty() || it.optString("name").contains(q, true) }
             val sites = d.objects("sites").filter { q.isEmpty() || it.optString("name").contains(q, true) }
-            val delays = d.objects("delays")
+            val delays = d.objects("delays").filter { f -> q.isEmpty() || listOfNotNull(f.str("customer"), f.str("assignee") ?: "Unassigned", f.str("project"), f.str("phone")).any { it.contains(q, true) } }
 
             PullToRefreshBox(isRefreshing = refreshing, onRefresh = { refreshing = true; reload++ }, modifier = Modifier.fillMaxSize()) {
             val listState = androidx.compose.foundation.lazy.rememberLazyListState()
@@ -272,7 +284,7 @@ fun HodScreen(api: ApiClient, b: Branding, section: Int, onSection: (Int) -> Uni
                     ) {
                         val items = when (section) {
                             OVERVIEW -> listOf(kpis.optInt("leads").toString() to "Leads", kpis.optInt("calls").toString() to "Calls", kpis.optInt("bookings").toString() to "Bookings", rupees(kpis.optDouble("booking_value")) to "Value")
-                            STAFF -> listOf(staff.size.toString() to "Staff", staff.sumOf { it.optInt("bookings") }.toString() to "Bookings", d.optInt("team_target").toString() to "Target", staff.sumOf { it.optInt("pending") }.toString() to "Pending")
+                            STAFF -> listOf(d.optInt("sales_staff", staff.size).toString() to "Sales staff", staff.sumOf { it.optInt("bookings") }.toString() to "Bookings", d.optString("team_target", "0").removeSuffix(".0") to "Target", staff.sumOf { it.optInt("pending") }.toString() to "Pending")
                             SITES -> listOf(sites.size.toString() to "Sites", sites.sumOf { it.optInt("leads") }.toString() to "Leads", sites.sumOf { it.optInt("visits") }.toString() to "Visits", sites.sumOf { it.optInt("bookings") }.toString() to "Bookings")
                             FUNNEL -> d.objects("funnel").map { it.optInt("value").toString() to it.optString("label").substringBefore(' ') }
                             DELAYS -> listOf(delays.size.toString() to "Pending", delays.count { (it.optInt("days_late")) > 7 }.toString() to "Over a week", delays.count { it.str("assignee") != null }.toString() to "Assigned")
@@ -317,10 +329,10 @@ fun HodScreen(api: ApiClient, b: Branding, section: Int, onSection: (Int) -> Uni
 
                 when (section) {
                     OVERVIEW -> overview(d, kpis, staff, sites, delays, prefs, b, canTargets, onSection) { n -> context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$n"))) }
-                    STAFF -> staffList(staff, canTargets, b) { targetFor = it }
+                    STAFF -> staffList(staff, d.optInt("sales_staff"), b) { name -> search = name; onSection(DELAYS) }
                     SITES -> siteList(sites, b)
                     FUNNEL -> funnel(d.objects("funnel"), b)
-                    DELAYS -> delayList(delays, b) { n -> context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$n"))) }
+                    DELAYS -> delayList(delays, b, onLead = { openLead = it }) { n -> context.startActivity(Intent(Intent.ACTION_DIAL, Uri.parse("tel:$n"))) }
                     else -> reportList(reports, reportTab, { reportTab = it }, b)
                 }
             }
@@ -332,18 +344,6 @@ fun HodScreen(api: ApiClient, b: Branding, section: Int, onSection: (Int) -> Uni
     }
 
     if (siteSheet) ChoiceSheet("Site", projects, setOf(projectId ?: -1), multi = false, allowNone = true, onDismiss = { siteSheet = false }) { projectId = it.firstOrNull() }
-
-    targetFor?.let { s ->
-        TargetSheet(s, d?.optString("month").orEmpty(), onDismiss = { targetFor = null }) { value ->
-            scope.launch {
-                try {
-                    withContext(Dispatchers.IO) { api.send("POST", "/hod/target/${s.optInt("user_id")}", JSONObject().put("month", d?.optString("month")).put("booking_target", value)) }
-                    toast("Target saved"); targetFor = null; reload++
-                } catch (e: ApiException) { toast(e.errors.values.firstOrNull() ?: e.message ?: "Could not save") }
-                catch (e: Exception) { toast(e.message ?: "Could not save") }
-            }
-        }
-    }
 
     if (customize) CustomizeSheet(prefs, period, onDismiss = { customize = false }) { body ->
         scope.launch {
@@ -418,7 +418,7 @@ private fun LazyListScope.overview(
 
     // the month's team target as a ring
     if (on("target")) item {
-        val target = d.optInt("team_target"); val done = d.optInt("team_bookings")
+        val target = Math.round(d.optDouble("team_target", 0.0)).toInt(); val done = d.optInt("team_bookings")
         val pct = if (target > 0) (done * 100 / target).coerceAtMost(100) else 0
         SalesCard("Team target", "This month", action = if (canTargets) "Set targets" to { onSection(STAFF) } else null) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -433,7 +433,7 @@ private fun LazyListScope.overview(
                 Column(Modifier.weight(1f).padding(start = 16.dp)) {
                     Text("$done of $target", fontWeight = FontWeight.ExtraBold, fontSize = 22.sp, color = KitInk)
                     Text("bookings", color = KitMuted, fontSize = 13.sp)
-                    Text(if (target == 0) "No targets set yet" else if (done >= target) "Target reached 🎉" else "${target - done} more to go", color = if (target == 0) KitMuted else tone(pct), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
+                    Text(if (target == 0) "No booking targets this month — set them in Targets" else if (done >= target) "Target reached 🎉" else "${target - done} more to go", color = if (target == 0) KitMuted else tone(pct), fontSize = 12.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 4.dp))
                 }
             }
         }
@@ -590,31 +590,32 @@ private fun late(f: JSONObject) {
 
 // ─────────────────────────────── staff ───────────────────────────────
 
-private fun LazyListScope.staffList(staff: List<JSONObject>, canTargets: Boolean, b: Branding, onTarget: (JSONObject) -> Unit) {
+private fun LazyListScope.staffList(staff: List<JSONObject>, salesStaff: Int, b: Branding, onOpen: (String) -> Unit) {
     item { Spacer(Modifier.height(6.dp)) }
-    if (staff.isEmpty()) { item { Empty("No salespeople yet", "People appear here once leads are assigned to them.") }; return }
+    if (staff.isEmpty()) { item { Empty("No salespeople yet", "Give people a Sales, Pre-Sales, Tele-caller or CRM role or department.") }; return }
     // the team in one line: bookings against target, value, pending
     item {
-        val booked = staff.sumOf { it.optInt("bookings") }; val target = staff.sumOf { it.optInt("target") }
-        val pct = if (target > 0) (booked * 100 / target).coerceAtMost(100) else 0
-        SalesCard("The team", "${staff.size} salespeople") {
+        val booked = staff.sumOf { it.optInt("month_bookings") }; val target = staff.sumOf { it.optDouble("target", 0.0) }
+        val pct = if (target > 0) (booked * 100 / target).toInt().coerceAtMost(100) else 0
+        SalesCard("The team", "$salesStaff salespeople · this month") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Stat("$booked / $target", "Booked / target", tone(pct), Modifier.weight(1f))
+                Stat("$booked / ${amount(target)}", "Booked / target", tone(pct), Modifier.weight(1f))
                 Stat(rupees(staff.sumOf { it.optDouble("booking_value") }), "Value", KitGood, Modifier.weight(1f))
                 Stat("${staff.sumOf { it.optInt("pending") }}", "Pending", if (staff.sumOf { it.optInt("pending") } > 0) KitDanger else KitMuted, Modifier.weight(1f))
             }
             ProBar(pct / 100f, tone(pct))
         }
     }
-    val ranked = staff.sortedWith(compareByDescending<JSONObject> { it.optInt("achievement") }.thenByDescending { it.optInt("bookings") }.thenByDescending { it.optInt("leads") })
-    items(ranked.withIndex().toList(), key = { it.value.optInt("user_id") }) { (i, s) ->
+    val ranked = staff.sortedWith(compareByDescending<JSONObject> { it.optString("kind", "staff") == "staff" }.thenByDescending { it.optInt("achievement") }.thenByDescending { it.optInt("bookings") }.thenByDescending { it.optInt("leads") })
+    items(ranked.withIndex().toList(), key = { it.value.optString("kind", "staff") + it.value.optInt("user_id") }) { (i, s) ->
         val pct = s.optInt("achievement")
+        val person = s.optString("kind", "staff") == "staff"
         Column(
-            Modifier.appear().padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().softShadow(5.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).background(com.example.gavanhomes.ui.common.KitCard).padding(16.dp),
+            Modifier.appear().padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().softShadow(5.dp, RoundedCornerShape(24.dp)).clip(RoundedCornerShape(24.dp)).background(com.example.gavanhomes.ui.common.KitCard).clickable { onOpen(s.str("name").takeIf { person } ?: if (s.optString("kind") == "unassigned") "Unassigned" else "") }.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(listOf("🥇", "🥈", "🥉").getOrElse(i) { "#${i + 1}" }, fontSize = if (i < 3) 20.sp else 13.sp, fontWeight = FontWeight.ExtraBold, color = KitMuted, modifier = Modifier.size(32.dp), textAlign = TextAlign.Center)
+                Text(if (!person) "–" else listOf("🥇", "🥈", "🥉").getOrElse(i) { "#${i + 1}" }, fontSize = if (person && i < 3) 20.sp else 13.sp, fontWeight = FontWeight.ExtraBold, color = KitMuted, modifier = Modifier.size(32.dp), textAlign = TextAlign.Center)
                 Initials(s.str("name") ?: "?", 44.dp)
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(s.str("name") ?: "—", fontWeight = FontWeight.ExtraBold, color = KitInk, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -624,18 +625,19 @@ private fun LazyListScope.staffList(staff: List<JSONObject>, canTargets: Boolean
             }
             MiniPipeline(listOf("Leads" to s.optInt("leads"), "Calls" to s.optInt("calls"), "Visits" to s.optInt("visits"), "Booked" to s.optInt("bookings")), b)
             Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                Row { Text("Monthly target", color = KitMuted, fontSize = 12.sp, modifier = Modifier.weight(1f)); Text(if (s.optInt("target") > 0) "${s.optInt("bookings")} of ${s.optInt("target")}" else "not set", fontWeight = FontWeight.Bold, color = KitInk, fontSize = 12.sp) }
+                Row { Text("Monthly target", color = KitMuted, fontSize = 12.sp, modifier = Modifier.weight(1f)); Text(if (s.optDouble("target", 0.0) > 0) "${s.optInt("month_bookings")} of ${amount(s.optDouble("target"))}" else "not set", fontWeight = FontWeight.Bold, color = KitInk, fontSize = 12.sp) }
                 ProBar(pct / 100f, tone(pct))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("↻ ${s.optInt("followups")} follow-ups", color = KitMuted, fontSize = 12.sp, modifier = Modifier.weight(1f))
                 if (s.optInt("pending") > 0) Text("⏱ ${s.optInt("pending")} pending", color = KitDanger, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
-            if (canTargets) Text("◎  Set this month's target", color = b.accentText, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(b.base.copy(alpha = .14f)).clickable { onTarget(s) }.padding(vertical = 11.dp))
         }
     }
 }
+
+/** 4.0 → "4", 2.5 → "2.5". */
+private fun amount(v: Double): String = if (v == Math.floor(v)) v.toInt().toString() else String.format(java.util.Locale.US, "%.1f", v)
 
 /** Four steps side by side, joined by arrows: Leads › Calls › Visits › Booked. */
 @Composable
@@ -685,31 +687,6 @@ private fun Metric(label: String, value: Int, modifier: Modifier, tint: Color = 
     Column(modifier.clip(RoundedCornerShape(14.dp)).background(com.example.gavanhomes.ui.common.KitSoft).padding(vertical = 10.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(value.toString(), fontWeight = FontWeight.ExtraBold, fontSize = 16.sp, color = tint)
         Text(label, fontSize = 10.sp, color = KitMuted, maxLines = 1)
-    }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun TargetSheet(s: JSONObject, month: String, onDismiss: () -> Unit, onSave: (Int) -> Unit) {
-    var text by remember { mutableStateOf(s.optInt("target").takeIf { it > 0 }?.toString().orEmpty()) }
-    var error by remember { mutableStateOf<String?>(null) }
-    ModalBottomSheet(onDismissRequest = onDismiss, containerColor = com.example.gavanhomes.ui.common.KitCard) {
-        Column(Modifier.imePadding().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Initials(s.str("name") ?: "?", 44.dp)
-                Column(Modifier.padding(start = 12.dp)) {
-                    Text(s.str("name") ?: "Target", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = KitInk)
-                    Text("Booking target for $month", color = KitMuted, fontSize = 13.sp)
-                }
-            }
-            Text("They have ${s.optInt("bookings")} booking${if (s.optInt("bookings") == 1) "" else "s"} in the selected period.", color = KitMuted, fontSize = 13.sp)
-            Input("Bookings target", text, { text = it.filter(Char::isDigit); error = null }, error, keyboard = KeyboardType.Number)
-            Text("Save target", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center,
-                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(Color(0xFF0F172A)).clickable {
-                    val v = text.toIntOrNull()
-                    if (v == null || v > 100000) error = "Enter a number from 0 to 100000" else onSave(v)
-                }.padding(vertical = 15.dp))
-        }
     }
 }
 
@@ -814,7 +791,7 @@ private fun LazyListScope.funnel(stages: List<JSONObject>, b: Branding) {
 
 // ─────────────────────────────── delays ───────────────────────────────
 
-private fun LazyListScope.delayList(delays: List<JSONObject>, b: Branding, onCall: (String) -> Unit) {
+private fun LazyListScope.delayList(delays: List<JSONObject>, b: Branding, onLead: (JSONObject) -> Unit, onCall: (String) -> Unit) {
     item { Spacer(Modifier.height(6.dp)) }
     if (delays.isEmpty()) { item { Empty("✓ Nothing is overdue", "Every follow-up is on time.") }; return }
     val days = { f: JSONObject -> if (f.isNull("days_late")) null else f.optInt("days_late") }
@@ -832,13 +809,13 @@ private fun LazyListScope.delayList(delays: List<JSONObject>, b: Branding, onCal
         item { Row(Modifier.padding(start = 22.dp, top = 14.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) { Box(Modifier.size(8.dp).clip(CircleShape).background(c)); Text("  ${label.uppercase()} · ${list.size}", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold, color = KitMuted, letterSpacing = 0.6.sp) } }
         items(list, key = { it.optInt("id") }) { f ->
             Row(
-                Modifier.appear().padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().softShadow(4.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp)).background(com.example.gavanhomes.ui.common.KitCard).padding(14.dp),
+                Modifier.appear().padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().softShadow(4.dp, RoundedCornerShape(20.dp)).clip(RoundedCornerShape(20.dp)).background(com.example.gavanhomes.ui.common.KitCard).clickable { onLead(f) }.padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.size(4.dp, 44.dp).clip(RoundedCornerShape(2.dp)).background(c))
                 Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                     Text(f.str("customer") ?: "Lead #${f.optInt("lead_id")}", fontWeight = FontWeight.ExtraBold, color = KitInk, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(listOfNotNull(f.str("assignee") ?: "Unassigned", f.str("type"), f.str("status")?.replace('_', ' ')).joinToString(" · "), color = KitMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(listOfNotNull(f.str("assignee") ?: "Unassigned", f.str("type"), f.str("project")).joinToString(" · "), color = KitMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     f.str("due")?.let { Text("Was due ${it.take(16)}", color = c, fontSize = 11.sp, fontWeight = FontWeight.SemiBold) }
                 }
                 Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(6.dp)) {

@@ -233,6 +233,7 @@ private fun LeadList(
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     var sheet by remember { mutableStateOf<String?>(null) }           // bulk-status · bulk-label · bulk-assign · bulk-list
+    var stage by remember { mutableStateOf<Pair<String, String>?>(null) }   // bulk status / label picked, waiting for its remark
     var askDelete by remember { mutableStateOf(false) }
     val can = o.optJSONObject("can")
     val canEdit = can?.optBoolean("edit") == true
@@ -251,11 +252,11 @@ private fun LeadList(
     LaunchedEffect(filterQuery, version, attempt) { selected.clear(); load(1) }
     LaunchedEffect(query) { delay(350); load(1) }
 
-    fun bulk(action: String, extra: String?) {
+    fun bulk(action: String, extra: String?, remark: String? = null) {
         val ids = selected.toList()
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { api.send("POST", "/projects/$uuid/lead-center/bulk", JSONObject().put("ids", JSONArray(ids)).put("action", action).put("extra", extra ?: JSONObject.NULL)) }
+                withContext(Dispatchers.IO) { api.send("POST", "/projects/$uuid/lead-center/bulk", JSONObject().put("ids", JSONArray(ids)).put("action", action).put("extra", extra ?: JSONObject.NULL).apply { if (remark != null) put("remark", remark) }) }
                 AppToast.show("${ids.size} lead${if (ids.size == 1) "" else "s"} updated")
                 selected.clear(); onChanged(); attempt++
             } catch (e: Exception) { AppToast.show(e.message ?: "Could not update") }
@@ -310,11 +311,12 @@ private fun LeadList(
     }
 
     when (sheet) {
-        "bulk-status" -> ChoiceSheet("Set status", options?.objs("statuses").orEmpty().map { Choice(it.optString("name"), it.optString("name"), tint(it.str("color"))) }, null, b, onClose = { sheet = null }) { sheet = null; bulk("change_status", it) }
-        "bulk-label" -> ChoiceSheet("Set label", options?.objs("labels").orEmpty().map { Choice(it.optString("name"), it.optString("name"), labelTintOf(options, it.optString("name"))) }, null, b, onClose = { sheet = null }) { sheet = null; bulk("change_label", it) }
+        "bulk-status" -> ChoiceSheet("Set status", options?.objs("statuses").orEmpty().map { Choice(it.optString("name"), it.optString("name"), tint(it.str("color"))) }, null, b, onClose = { sheet = null }) { sheet = null; stage = "change_status" to it }
+        "bulk-label" -> ChoiceSheet("Set label", options?.objs("labels").orEmpty().map { Choice(it.optString("name"), it.optString("name"), labelTintOf(options, it.optString("name"))) }, null, b, onClose = { sheet = null }) { sheet = null; stage = "change_label" to it }
         "bulk-assign" -> PersonChoiceSheet("Assign to", options?.objs("users").orEmpty().map { Choice(it.optInt("id").toString(), it.optString("name")) }, null, b, onClose = { sheet = null }) { sheet = null; bulk("assign", it) }
         "bulk-list" -> ChoiceSheet("Move to list", options?.objs("lists").orEmpty().map { Choice(it.optInt("id").toString(), it.optString("name")) }, null, b, onClose = { sheet = null }) { sheet = null; bulk("move_list", it) }
     }
+    stage?.let { (action, value) -> RemarkSheet((if (action == "change_status") "Status" else "Label") + " → " + value + " for ${selected.size} lead(s)", onClose = { stage = null }) { remark -> stage = null; bulk(action, value, remark) } }
     if (askDelete) SwalConfirm(
         title = "Delete ${selected.size} lead${if (selected.size == 1) "" else "s"}?", text = "They will be removed from the project.", confirmText = "Yes, delete",
         onConfirm = { askDelete = false; bulk("delete", null) }, onCancel = { askDelete = false },
@@ -372,7 +374,8 @@ internal fun LeadCard(r: JSONObject, options: JSONObject?, flat: Boolean = false
             r.str("source")?.let { Chip(it, KitMuted) }
             r.str("list")?.let { Chip(it, Blue) }
             whenLabel(r.str("next_followup"))?.let { Chip("◷ ${r.str("next_type") ?: "Follow-up"} · $it", if (late) KitDanger else Amber) }
-            Chip("◉ " + (r.str("assignee") ?: "Unassigned"), KitMuted)
+            Chip("◉ " + (r.str("assignee") ?: "Unassigned"), if (r.str("assignee") == null) KitDanger else KitMuted)
+            r.str("staff_number")?.let { Chip("⚠ Staff number", KitDanger) }
         }
     }
 }
