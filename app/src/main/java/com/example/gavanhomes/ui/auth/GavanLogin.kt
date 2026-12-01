@@ -67,7 +67,8 @@ import java.util.Calendar
 /**
  * Native copy of the website's mobile login (resources/views/content/admin_mobile/auth/login.blade.php):
  * brand-gradient hero with logo, a white card that overlaps it, icon fields, gradient button.
- * Signs in with POST /api/mobile/admin/login.
+ * Signs in with POST /api/mobile/admin/login, or with a 6-digit code sent to the mobile / e-mail (login/otp/…) — how a new employee,
+ * who has no password yet, gets in.
  */
 @Composable
 fun GavanLoginScreen(api: ApiClient, onSignedIn: (String, User) -> Unit) {
@@ -81,6 +82,31 @@ fun GavanLoginScreen(api: ApiClient, onSignedIn: (String, User) -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
+
+    var codeOffered by remember { mutableStateOf(false) }          // the website can send staff a code
+    var byCode by remember { mutableStateOf(false) }
+    var who by remember { mutableStateOf("") }
+    var code by remember { mutableStateOf("") }
+    var codeSent by remember { mutableStateOf<String?>(null) }     // what the server said after sending
+    LaunchedEffect(Unit) { codeOffered = runCatching { withContext(Dispatchers.IO) { api.appInfo() } }.getOrNull()?.optBoolean("code_login") == true }
+
+    /** Sign in by code: first send it, then check it. */
+    fun codeStep(resend: Boolean = false) {
+        if (busy) return
+        if (who.isBlank()) { error = "Enter your mobile number or email."; return }
+        val sending = resend || codeSent == null
+        if (!sending && code.length < 6) { error = "Enter the 6-digit code."; return }
+        busy = true; error = null
+        scope.launch {
+            try {
+                if (sending) { codeSent = withContext(Dispatchers.IO) { api.requestCode(who.trim()) }; code = ""; busy = false }
+                else { val (token, user) = withContext(Dispatchers.IO) { api.verifyCode(who.trim(), code, android.os.Build.MODEL) }; onSignedIn(token, user) }
+            } catch (e: Exception) {
+                error = e.message ?: "Could not sign in"
+                busy = false
+            }
+        }
+    }
 
     fun submit() {
         if (busy || email.isBlank() || password.isBlank()) return
@@ -145,6 +171,26 @@ fun GavanLoginScreen(api: ApiClient, onSignedIn: (String, User) -> Unit) {
                     }
                 }
 
+                if (byCode) {
+                    codeSent?.let { Text(it, color = Color(0xFF0E8A50), fontSize = 13.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.fillMaxWidth().padding(bottom = 16.dp).clip(RoundedCornerShape(14.dp)).background(Color(0x1F0E8A50)).padding(horizontal = 14.dp, vertical = 11.dp)) }
+                    FieldLabel("MOBILE OR EMAIL", muted)
+                    IconField(
+                        value = who, onValueChange = { who = it; codeSent = null }, placeholder = "Your mobile number or email", glyph = "☎",
+                        keyboard = KeyboardOptions(keyboardType = KeyboardType.Email, imeAction = ImeAction.Done), onDone = { codeStep() }, brand = branding.base, pageBg = pageBg,
+                    )
+                    if (codeSent != null) {
+                        Spacer(Modifier.height(18.dp))
+                        FieldLabel("CODE", muted)
+                        IconField(
+                            value = code, onValueChange = { code = it.filter(Char::isDigit).take(6) }, placeholder = "6-digit code", glyph = "🔑",
+                            keyboard = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done), onDone = { codeStep() }, brand = branding.base, pageBg = pageBg,
+                        )
+                    }
+                    Spacer(Modifier.height(26.dp))
+                    SignInButton(if (busy) "Please wait…" else if (codeSent == null) "Send code  →" else "Sign in  →", branding.base, branding.deep, !busy) { codeStep() }
+                    if (codeSent != null) LinkText("Send a new code", branding.base) { codeStep(resend = true) }
+                    LinkText("Sign in with email and password", branding.base) { byCode = false; error = null; codeSent = null }
+                } else {
                 FieldLabel("EMAIL", muted)
                 IconField(
                     value = email, onValueChange = { email = it }, placeholder = "you@company.com", glyph = "✉",
@@ -161,15 +207,8 @@ fun GavanLoginScreen(api: ApiClient, onSignedIn: (String, User) -> Unit) {
                 )
 
                 Spacer(Modifier.height(26.dp))
-                Box(
-                    Modifier.fillMaxWidth().height(56.dp)
-                        .shadow(10.dp, RoundedCornerShape(18.dp), ambientColor = branding.base, spotColor = branding.base)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(Brush.linearGradient(listOf(branding.base, branding.deep)))
-                        .clickable(enabled = !busy) { submit() },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(if (busy) "Signing in…" else "Sign in  →", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                SignInButton(if (busy) "Signing in…" else "Sign in  →", branding.base, branding.deep, !busy) { submit() }
+                if (codeOffered) LinkText("Sign in with a code", branding.base) { byCode = true; error = null; if (who.isBlank()) who = email.trim() }
                 }
             }
         }
@@ -180,6 +219,28 @@ fun GavanLoginScreen(api: ApiClient, onSignedIn: (String, User) -> Unit) {
             modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(bottom = 18.dp),
         )
     }
+}
+
+@Composable
+private fun SignInButton(text: String, base: Color, deep: Color, enabled: Boolean, onClick: () -> Unit) {
+    Box(
+        Modifier.fillMaxWidth().height(56.dp)
+            .shadow(10.dp, RoundedCornerShape(18.dp), ambientColor = base, spotColor = base)
+            .clip(RoundedCornerShape(18.dp))
+            .background(Brush.linearGradient(listOf(base, deep)))
+            .clickable(enabled = enabled) { onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(text, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun LinkText(text: String, color: Color, onClick: () -> Unit) {
+    Text(
+        text, color = color, fontSize = 14.sp, fontWeight = FontWeight.ExtraBold, textAlign = TextAlign.Center,
+        modifier = Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(12.dp)).clickable { onClick() }.padding(vertical = 12.dp),
+    )
 }
 
 @Composable

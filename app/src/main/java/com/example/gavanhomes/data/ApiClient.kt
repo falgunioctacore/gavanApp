@@ -43,6 +43,16 @@ class ApiClient(private val tokenProvider: () -> String?) {
         return json.getString("token") to parseUser(json.getJSONObject("user"))
     }
 
+    /** Sends a sign-in code to a mobile number or e-mail; returns what to tell the person. */
+    fun requestCode(who: String): String = request("POST", "/login/otp/request", JSONObject().put("who", who), auth = false).optString("message")
+
+    /** POST /login/otp/verify → the token and the user, like [login]. */
+    fun verifyCode(who: String, code: String, device: String): Pair<String, User> {
+        val body = JSONObject().put("who", who).put("code", code).put("device_name", device)
+        val json = request("POST", "/login/otp/verify", body, auth = false)
+        return json.getString("token") to parseUser(json.getJSONObject("user"))
+    }
+
     /** Public branding for the login screen (GET /app-info): name, logo path, theme colours. */
     fun appInfo(): JSONObject = request("GET", "/app-info", auth = false).getJSONObject("data")
 
