@@ -170,6 +170,8 @@ fun BookingDetailScreen(api: ApiClient, b: Branding, id: Int, version: Int, onBa
                 if (pays.isEmpty()) Text("No payments yet.", color = KitMuted, fontSize = 13.sp)
                 pays.forEach { p -> MiniRow(rupees(p.optDouble("amount", 0.0)), listOfNotNull(prettyDay(p.str("date")), p.str("method"), p.str("cycle")).joinToString(" · "), null, pretty(p.str("status")) to paymentTint(p.str("status"))) {} }
             }
+            // pending details, approval, schedule with receipts, closing steps and letters
+            BookingCrmCards(api, b, id, version, onChanged)
             com.example.gavanhomes.ui.management.BookingChangesCard(api, b, id, x.str("status"), can.optBoolean("edit_booking"), onChanged)
             x.str("remarks")?.let { Card("Remarks") { Text(it, color = KitInk, fontSize = 14.sp) } }
             Text("New bookings and payment entries are made on the website.", color = KitMuted, fontSize = 12.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(16.dp))
@@ -251,6 +253,8 @@ fun VisitDetailScreen(api: ApiClient, b: Branding, id: Int, version: Int, onBack
                 if (can.optBoolean("reject")) ActionButton("✕  Reject", KitDanger) { sheet = "reject" }
             }
             x.str("phone")?.let { Box(Modifier.padding(horizontal = 16.dp)) { com.example.gavanhomes.ui.tasks.PhoneActions(it) } }
+            if (x.optBoolean("staff_or_test")) Text("Staff / test entry", color = InvAmber, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 6.dp))
+            x.str("remind")?.let { link -> Box(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) { ActionButton("WhatsApp reminder", KitGood) { runCatching { context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(link))) }.onFailure { AppToast.show("WhatsApp is not available") } } } }
             Card("Visit") {
                 Fact("Purpose", x.str("purpose")); Fact("Details", x.str("details")); Fact("When", whenLabel(x.str("at"))); Fact("Staff", x.str("staff")); Fact("Staff notes", x.str("notes"))
             }
@@ -297,7 +301,14 @@ private fun VisitApproveSheet(b: Branding, v: JSONObject, onClose: () -> Unit, o
     ModalBottomSheet(onDismissRequest = onClose, containerColor = com.example.gavanhomes.ui.common.KitCard) {
         Column(Modifier.navigationBarsPadding().imePadding().padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text("Approve visit", fontWeight = FontWeight.ExtraBold, fontSize = 19.sp, color = KitInk)
-            Input("Staff meeting the customer", staff, { staff = it; error = null }, error)
+            val people = v.optJSONArray("staff_options")?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
+            if (people.isEmpty()) Input("Staff meeting the customer", staff, { staff = it; error = null }, error)
+            else {
+                Label("Staff meeting the customer")
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { people.forEach { p -> Pick(p, staff == p, InvBlue) { staff = p; error = null } } }
+                error?.let { Text(it, color = KitDanger, fontSize = 13.sp) }
+            }
             PickerField("Final date & time", whenLabel(at)) { pickDateTime(context, at) { at = it } }
             Input("Notes for the staff", notes, { notes = it }, singleLine = false)
             ActionButton("✓  Approve & schedule", KitGood) { if (staff.isBlank()) error = "Who meets the customer?" else onDone(JSONObject().put("assigned_staff", staff.trim()).put("final_visit_at", at).put("staff_notes", notes.trim().ifBlank { JSONObject.NULL })) }

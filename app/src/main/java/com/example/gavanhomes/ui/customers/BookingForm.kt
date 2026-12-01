@@ -262,6 +262,13 @@ fun BookingFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, lead:
         if (price > 0 && carpet > 0) f["rate_per_sqft"] = money2(price / carpet)
         recalc()
     }
+    /** On a live booking the saved price stands unless a price field was changed on this screen. */
+    fun priceChanged(): Boolean {
+        val was = initial ?: return false
+        val keys = CostLines.map { it.first } + listOf("inv_id", "plot_form[discount_amount]")
+        return keys.any { k -> if (k == "inv_id") was[k].orEmpty() != f[k].orEmpty() else kotlin.math.abs(num(was[k]) - num(f[k])) >= 1 }
+    }
+    fun liveEdit() = id != null && !wasDraft
     fun body(draft: Boolean): JSONObject {
         val j = JSONObject()
         f.forEach { (k, v) -> val t = v.trim(); if (t.isNotEmpty() && k !in DocChecks.map { it.first } && k != "loan_required" && k != "existing_loan") j.put(k, t) }
@@ -297,7 +304,9 @@ fun BookingFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, lead:
         if (isPlot && plotRows.any { it.name.isBlank() || num(it.amount) <= 0 }) e["schedule_total"] = "Every schedule milestone needs a name and an amount."
         if (plotBooking() && f["payment_mode"].orEmpty().contains("cash", ignoreCase = true)) e["payment_mode"] = "A plot booking amount cannot be taken in cash. Use cheque, demand draft, bank transfer or UPI."
         if (e.isNotEmpty()) { errors = e; banner = e.values.first(); return }
-        recalc()
+        if (liveEdit() && priceChanged() && f["price_change_reason"].isNullOrBlank()) { e["price_change_reason"] = "The price changes. Write the reason for the change."; errors = e; banner = e.values.first(); return }
+        // an edit that leaves the price alone must not work the amounts out again
+        if (!liveEdit() || priceChanged()) recalc()
         errors = emptyMap(); banner = null
         bookingSubmit(scope, api, id?.let { "/customer-center/bookings/$it" }, "/projects/$uuid/customer-center/bookings", body(draft), if (picked.isEmpty()) null else parts(draft),
             if (draft) "Draft saved" else if (id != null && !wasDraft) "Booking saved" else "Booking created", { saving = it }, { er, m -> errors = er; banner = m }, onSaved)
@@ -359,6 +368,7 @@ fun BookingFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, lead:
                     }
                     Fact("Total consideration", rupees(total()))
                     if (plotBooking()) Text("Plot booking: stamp duty, registration and legal charges are paid by the buyer directly and are not in this total. The discount is taken off it.", color = KitMuted, fontSize = 12.sp)
+                    if (liveEdit() && priceChanged()) Input("Reason for the price change (needs a booking approver)", f["price_change_reason"].orEmpty(), { f["price_change_reason"] = it }, errors["price_change_reason"], singleLine = false)
                     if (inWords(total()).isNotBlank()) Text(inWords(total()), color = KitMuted, fontSize = 12.sp)
                 }
                 Card("Booking payment") {

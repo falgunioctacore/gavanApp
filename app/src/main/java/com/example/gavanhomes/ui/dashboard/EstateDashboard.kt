@@ -556,6 +556,9 @@ internal fun LazyListScope.estateFinance(e: JSONObject, w: JSONObject) {
                     Stat(inr(a.optDouble("grossSales")), "Gross sales", Sold, Modifier.weight(1f))
                     Stat(inr(a.optDouble("received")), "Received", Avail, Modifier.weight(1f))
                 }
+                a.optJSONObject("pending")?.takeIf { it.optInt("count") > 0 }?.let { p ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Stat(inr(p.optDouble("value")), "Pending approval (${p.optInt("count")}), not in sales", Booked, Modifier.weight(1f)) }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Stat(inr(a.optDouble("purchases")), "Purchases", Booked, Modifier.weight(1f))
                     Stat(inr(a.optDouble("expensesMonth")), "Expenses this month", Red, Modifier.weight(1f))

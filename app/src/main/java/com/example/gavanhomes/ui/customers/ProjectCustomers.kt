@@ -150,7 +150,8 @@ fun ProjectCustomers(api: ApiClient, b: Branding, uuid: String, version: Int, on
     val pages = listOfNotNull(
         Page("dashboard", "Dashboard"), Page("requests", "Customer requests").takeIf { can.optBoolean("issues") || can.optBoolean("visits") }, Page("customers", badge("customers", "Customers")),
         Page("bookings", badge("bookings", "Bookings")).takeIf { can.optBoolean("bookings") }, Page("plans", badge("payment_plans", "Payment plans")).takeIf { can.optBoolean("bookings") },
-        Page("payments", badge("collections", "Collections")).takeIf { can.optBoolean("bookings") }, Page("agreements", badge("agreements_legal", "Agreements & legal")).takeIf { can.optBoolean("bookings") },
+        Page("payments", badge("collections", "Collections")).takeIf { can.optBoolean("bookings") }, Page("followup", "Collections follow-up").takeIf { can.optBoolean("collections") },
+        Page("agreements", badge("agreements_legal", "Agreements & legal")).takeIf { can.optBoolean("bookings") },
         Page("loans", badge("loans", "Loans")).takeIf { can.optBoolean("loans") }, Page("dastavej", badge("dastavej", "Dastavej")).takeIf { can.optBoolean("bookings") },
         Page("handover", badge("handover", "Handover")).takeIf { can.optBoolean("bookings") },
         Page("visits", badge("visits_today", "Client visits")).takeIf { can.optBoolean("visits") }, Page("issues", badge("issues_open", "Issues")).takeIf { can.optBoolean("issues") },
@@ -165,6 +166,7 @@ fun ProjectCustomers(api: ApiClient, b: Branding, uuid: String, version: Int, on
         }
         "bookings" -> BookingList(api, b, uuid, version) { onOpen("booking", it) }
         "payments" -> PaymentList(api, b, uuid, version) { onOpen("booking", it) }
+        "followup" -> CollectionsPage(api, b, uuid, version) { onOpen("booking", it) }
         "customers" -> JourneyCustomerList(api, b, uuid, version) { onOpen("journey", it) }
         "plans" -> JourneyCustomerList(api, b, uuid, version, steps = setOf(3), chips = false) { onOpen("journey", it) }
         "agreements" -> JourneyCustomerList(api, b, uuid, version, steps = setOf(5, 6), chips = false) { onOpen("journey", it) }

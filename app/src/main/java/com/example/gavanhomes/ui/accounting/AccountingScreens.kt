@@ -159,9 +159,12 @@ fun PaymentDetailScreen(api: ApiClient, b: Branding, uuid: String, id: Int, vers
             }
             Card("Payment") {
                 Fact(if (incoming) "Received from" else "Paid to", x.str("party")); Fact("Mode", x.str("mode")?.replaceFirstChar { it.uppercase() }); Fact("Bank", x.str("bank"))
+                Fact("Booking", x.str("booking")); Fact("Receipt no.", x.str("receipt_no"))
                 Fact("Method", x.str("method")); Fact("Via", x.str("via")); Fact("Category", x.str("category")); Fact("Reference", x.str("reference")); Fact("Notes", x.str("notes"))
                 Fact("Rejected because", x.str("rejection_reason"))
             }
+            if (incoming && st == "pending") Text("Waiting for approval — not yet counted in cash, bank or the customer's account.", color = KitMuted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp))
+            if (x.str("receipt_no") != null) Box(Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) { ActionButton("⤓  Receipt PDF", InvBlue) { com.example.gavanhomes.ui.customers.fetchFile(context, scope, api, "/projects/$uuid/accounting-center/payments/$id/receipt", "Receipt " + x.str("receipt_no")) } }
             Spacer(Modifier.height(28.dp))
         }
         when (sheet) {
@@ -336,19 +339,32 @@ fun PaymentFormScreen(api: ApiClient, b: Branding, uuid: String, type: String, i
         listOf("type" to "transaction_type", "date" to "transaction_date", "time" to "transaction_time", "party" to "party_name", "mode" to "payment_mode", "via" to "via",
             "method" to "method", "category" to "category", "reference" to "reference", "notes" to "notes", "status" to "status").forEach { (s, k) -> x.str(s)?.let { f[k] = it } }
         f["amount"] = plain(x.optDouble("amount", 0.0)); if (x.optInt("bank_id") > 0) f["bank_id"] = x.optInt("bank_id").toString()
+        if (x.optInt("bank_account_id") > 0) f["bank_account_id"] = x.optInt("bank_account_id").toString()
+        if (x.optInt("booking_id") > 0) f["booking_id"] = x.optInt("booking_id").toString()
     })) { o ->
+        // the project's own bank accounts; the older general bank list only when the project has none
+        val accounts = o.objs("accounts")
+        val booking = o.objs("bookings").firstOrNull { it.optInt("id").toString() == f["booking_id"] }
+        val balance = booking?.takeIf { !it.isNull("balance") }?.optDouble("balance")
+        val extra = if (incoming && id == null && balance != null) (f["amount"]?.toDoubleOrNull() ?: 0.0) - balance else 0.0
         fun submit() {
             val e = mutableMapOf<String, String>()
             if ((f["amount"]?.toDoubleOrNull() ?: 0.0) <= 0) e["amount"] = "Enter the amount."
-            if (f["payment_mode"] == "bank" && f["bank_id"].isNullOrBlank()) e["bank_id"] = "Which bank account?"
+            if (f["payment_mode"] == "bank" && accounts.isNotEmpty() && f["bank_account_id"].isNullOrBlank()) e["bank_account_id"] = "Which bank account?"
+            if (f["payment_mode"] == "bank" && accounts.isEmpty() && f["bank_id"].isNullOrBlank()) e["bank_id"] = "Which bank account?"
+            if (incoming && id == null && balance != null && balance <= 0) e["amount"] = "This booking is fully paid. A new receipt cannot be added to it."
+            else if (extra >= 1 && f["excess_ok"] != "1") e["excess_ok"] = "More than is still to be received. Correct the amount, or confirm the extra is an advance."
             if (e.isNotEmpty()) { errors = e; banner = e.values.first(); return }
             val body = JSONObject()
-            f.forEach { (k, v) -> val t = v.trim(); body.put(k, when { t.isEmpty() -> JSONObject.NULL; k == "amount" -> t.toDouble(); k == "bank_id" -> t.toInt(); else -> t }) }
-            if (f["payment_mode"] != "bank") body.put("bank_id", JSONObject.NULL)
+            f.forEach { (k, v) -> val t = v.trim(); body.put(k, when { t.isEmpty() -> JSONObject.NULL; k == "amount" -> t.toDouble(); k == "bank_id" || k == "bank_account_id" || k == "booking_id" || k == "excess_ok" -> t.toInt(); else -> t }) }
+            if (f["payment_mode"] != "bank") { body.put("bank_id", JSONObject.NULL); body.put("bank_account_id", JSONObject.NULL) }
+            if (accounts.isNotEmpty()) body.put("bank_id", JSONObject.NULL)
+            if (!incoming) body.put("booking_id", JSONObject.NULL)
             if (id != null) body.put("id", id)
             errors = emptyMap(); banner = null; saving = true
             scope.launch {
-                try { withContext(Dispatchers.IO) { api.send("POST", "/projects/$uuid/accounting-center/payments", body) }; AppToast.show(if (id != null) "Payment saved" else "Payment recorded"); onSaved() }
+                // the server's message says when the entry waits for approval
+                try { val r = withContext(Dispatchers.IO) { api.send("POST", "/projects/$uuid/accounting-center/payments", body) }; AppToast.show(r.str("message") ?: if (id != null) "Payment saved" else "Payment recorded"); onSaved() }
                 catch (ex: ApiException) { errors = ex.errors; banner = ex.errors.values.firstOrNull { it.isNotBlank() } ?: ex.message }
                 catch (ex: Exception) { banner = ex.message ?: "Could not save" }
                 saving = false
@@ -374,12 +390,22 @@ fun PaymentFormScreen(api: ApiClient, b: Branding, uuid: String, type: String, i
                 val parties = o.strings("parties").filter { p -> f["party_name"].orEmpty().let { it.isBlank() || p.contains(it, true) } && p != f["party_name"] }.take(6)
                 if (parties.isNotEmpty()) FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { parties.forEach { p -> Pick(p, false, InvBlue) { f["party_name"] = p } } }
             }
+            if (incoming && o.objs("bookings").isNotEmpty()) Card("Against booking", "For a customer receipt") {
+                PickerField("Booking", booking?.optString("name") ?: "Not a booking receipt", errors["booking_id"]) { sheet = "booking" }
+                balance?.let { Text("Still to be received: " + rupees(it), color = KitMuted, fontSize = 12.sp) }
+                if (extra >= 1 && (balance ?: 0.0) > 0) {
+                    Text((if (f["excess_ok"] == "1") "☑  " else "☐  ") + "Yes, record the extra " + rupees(extra) + " as an advance", color = KitInk, fontSize = 14.sp,
+                        modifier = Modifier.fillMaxWidth().clickable { f["excess_ok"] = if (f["excess_ok"] == "1") "" else "1" }.padding(vertical = 6.dp))
+                    errors["excess_ok"]?.let { Text(it, color = KitDanger, fontSize = 12.sp) }
+                }
+            }
             Card("How") {
-                Label("Cash or bank")
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Pick("Cash", f["payment_mode"] == "cash", InvBlue) { f["payment_mode"] = "cash" }; Pick("Bank", f["payment_mode"] == "bank", InvBlue) { f["payment_mode"] = "bank" } }
-                if (f["payment_mode"] == "bank") PickerField("Bank account", o.objs("banks").firstOrNull { it.optInt("id").toString() == f["bank_id"] }?.optString("name"), errors["bank_id"]) { sheet = "bank" }
-                Label("Method")
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { o.strings("methods").forEach { m -> Pick(m, f["method"] == m, InvBlue) { f["method"] = m } } }
+                Label("Payment mode")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { o.strings("methods").forEach { m -> Pick(m, f["method"] == m, InvBlue) { f["method"] = m; f["payment_mode"] = if (m == "Cash") "cash" else "bank" } } }
+                if (f["payment_mode"] == "bank") {
+                    if (accounts.isNotEmpty()) PickerField("Bank account", accounts.firstOrNull { it.optInt("id").toString() == f["bank_account_id"] }?.optString("name"), errors["bank_account_id"]) { sheet = "account" }
+                    else PickerField("Bank account", o.objs("banks").firstOrNull { it.optInt("id").toString() == f["bank_id"] }?.optString("name"), errors["bank_id"]) { sheet = "bank" }
+                }
                 PickerField("Category", f["category"]?.ifBlank { null }, errors["category"]) { sheet = "category" }
                 Input("Via (person)", f["via"].orEmpty(), { f["via"] = it }, errors["via"])
                 Input("Reference / cheque no.", f["reference"].orEmpty(), { f["reference"] = it }, errors["reference"])
@@ -388,6 +414,12 @@ fun PaymentFormScreen(api: ApiClient, b: Branding, uuid: String, type: String, i
         }
         when (sheet) {
             "bank" -> ChoiceSheet("Bank account", o.objs("banks").map { Choice(it.optInt("id").toString(), it.optString("name")) }, f["bank_id"], b, onClose = { sheet = null }) { f["bank_id"] = it; sheet = null }
+            "account" -> ChoiceSheet("Bank account", accounts.map { Choice(it.optInt("id").toString(), it.optString("name")) }, f["bank_account_id"], b, onClose = { sheet = null }) { f["bank_account_id"] = it; sheet = null }
+            "booking" -> ChoiceSheet("Booking", o.objs("bookings").map { Choice(it.optInt("id").toString(), it.optString("name")) }, f["booking_id"], b, allowNone = true, onClose = { sheet = null }) { picked ->
+                f["booking_id"] = picked; f["excess_ok"] = ""
+                o.objs("bookings").firstOrNull { it.optInt("id").toString() == picked }?.str("party")?.let { f["party_name"] = it }
+                sheet = null
+            }
             "category" -> ChoiceSheet("Category", o.strings("categories").map { Choice(it, it) }, f["category"], b, allowNone = true, onClose = { sheet = null }) { f["category"] = it; sheet = null }
         }
     }

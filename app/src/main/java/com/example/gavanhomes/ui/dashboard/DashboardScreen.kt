@@ -422,7 +422,8 @@ private fun LazyListScope.buying(w: JSONObject, b: Branding) {
 private fun LazyListScope.finance(w: JSONObject, b: Branding) {
     w.optJSONObject("acctStats")?.let {
         kvCard("Accounts", listOf(
-            "Gross sales" to it.moneyOf("grossSales"), "Received" to it.moneyOf("received"), "Receivable" to it.moneyOf("receivable"),
+            "Gross sales" to it.moneyOf("grossSales"), "Pending approval" to (it.optJSONObject("pending")?.let { p -> money(p.optDouble("value")) + " (" + p.optInt("count") + ")" } ?: "—"),
+            "Received" to it.moneyOf("received"), "Receivable" to it.moneyOf("receivable"),
             "Purchases" to it.moneyOf("purchases"), "Expenses this month" to it.moneyOf("expensesMonth"),
             "Cash" to it.moneyOf("cash"), "Bank" to it.moneyOf("bank"), "Open cheques" to num(it.optInt("chequesOpen")),
         ))
