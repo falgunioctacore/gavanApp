@@ -749,7 +749,7 @@ private fun LeaveSheet(api: ApiClient, onDismiss: () -> Unit, onDone: () -> Unit
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var pickType by remember { mutableStateOf(false) }
-    val shown = DateTimeFormatter.ofPattern("d MMM yyyy")
+    val shown = com.example.gavanhomes.data.AppDates.date()
 
     ModalBottomSheet(onDismissRequest = onDismiss, containerColor = com.example.gavanhomes.ui.common.KitCard) {
         Column(Modifier.imePadding().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {

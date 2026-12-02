@@ -75,7 +75,7 @@ import org.json.JSONObject
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 
-private val Shown = DateTimeFormatter.ofPattern("d MMM yyyy")
+private val Shown get() = com.example.gavanhomes.data.AppDates.date()
 
 /**
  * Create / edit a record of a standard HR module (id == null → create). The form is built from the module's own field list

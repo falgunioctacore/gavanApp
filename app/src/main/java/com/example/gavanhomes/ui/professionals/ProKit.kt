@@ -54,7 +54,7 @@ internal fun JSONObject.objects(key: String): List<JSONObject> = optJSONArray(ke
 
 internal fun String.headline(): String = replace('_', ' ').replace('-', ' ').split(' ').joinToString(" ") { it.replaceFirstChar(Char::uppercase) }
 
-private val Pretty = DateTimeFormatter.ofPattern("d MMM yyyy")
+private val Pretty get() = com.example.gavanhomes.data.AppDates.date()
 internal fun proDate(s: String?): LocalDate? = runCatching { LocalDate.parse(s!!.take(10)) }.getOrNull()
 internal fun prettyDate(s: String?): String? = proDate(s)?.format(Pretty)
 internal fun daysFromToday(s: String?): Long? = proDate(s)?.let { ChronoUnit.DAYS.between(LocalDate.now(), it) }

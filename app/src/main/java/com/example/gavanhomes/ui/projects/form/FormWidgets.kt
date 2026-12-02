@@ -56,7 +56,7 @@ import java.time.format.DateTimeFormatter
 
 class Choice(val id: Int, val label: String)
 
-private val Shown = DateTimeFormatter.ofPattern("d MMM yyyy")
+private val Shown get() = com.example.gavanhomes.data.AppDates.date()
 private const val MaxFileBytes = 5 * 1024 * 1024        // the website's limit: 5 MB per document
 
 @Composable

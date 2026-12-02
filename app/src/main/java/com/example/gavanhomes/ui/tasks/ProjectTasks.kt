@@ -119,7 +119,7 @@ internal fun priorityTint(p: String?): Color = when (p?.lowercase()) {
     else -> KitMuted
 }
 
-private val Shown = DateTimeFormatter.ofPattern("d MMM yyyy")
+private val Shown get() = com.example.gavanhomes.data.AppDates.date()
 internal fun prettyDay(s: String?): String? = runCatching { LocalDate.parse(s!!.take(10)).format(Shown) }.getOrNull()
 
 internal fun JSONObject.objs(key: String): List<JSONObject> = optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()

@@ -192,7 +192,7 @@ fun TargetGantt(api: ApiClient, b: Branding, uuid: String, version: Int, onOpen:
             Box(Modifier.padding(horizontal = 16.dp).fillMaxWidth().horizontalScroll(scroll)) {
                 Box(Modifier.width(trackWidth).height(28.dp)) {
                     for (d in 0..total step 7) {
-                        Text(from.plusDays(d.toLong()).format(DateTimeFormatter.ofPattern("d MMM", Locale.ENGLISH)), fontSize = 10.sp, color = KitMuted, modifier = Modifier.offset(PerDay * d + 3.dp, 6.dp))
+                        Text(from.plusDays(d.toLong()).format(com.example.gavanhomes.data.AppDates.short()), fontSize = 10.sp, color = KitMuted, modifier = Modifier.offset(PerDay * d + 3.dp, 6.dp))
                         Box(Modifier.offset(PerDay * d, 0.dp).width(1.dp).height(28.dp).background(com.example.gavanhomes.ui.common.KitLine))
                     }
                     val t = ChronoUnit.DAYS.between(from, today).toInt()

@@ -108,7 +108,7 @@ private fun statusKind(name: String?): String = when {
 
 private fun statusColor(name: String?): Color = when (statusKind(name)) { "warn" -> Amber; "done" -> KitGood; "crit" -> KitDanger; else -> Blue }
 private fun date(s: String?): LocalDate? = runCatching { LocalDate.parse(s!!.take(10)) }.getOrNull()
-private val Pretty = java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy")
+private val Pretty get() = com.example.gavanhomes.data.AppDates.date()
 private fun LocalDate?.pretty(): String = this?.format(Pretty) ?: "—"
 
 /** One project with its derived timeline numbers. */

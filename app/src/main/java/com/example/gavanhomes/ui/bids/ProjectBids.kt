@@ -91,7 +91,7 @@ internal fun rupees(v: Double): String = "₹" + String.format(Locale.US, "%,.2f
 
 /** "2026-07-07 11:58" → "7 Jul 2026" (with the time when [time] is set). */
 internal fun bidDay(s: String?, time: Boolean = false): String? = runCatching {
-    val d = LocalDate.parse(s!!.take(10)).format(DateTimeFormatter.ofPattern("d MMM yyyy", Locale.ENGLISH))
+    val d = LocalDate.parse(s!!.take(10)).format(com.example.gavanhomes.data.AppDates.date())
     if (time && s.length >= 16) "$d · ${s.substring(11, 16)}" else d
 }.getOrNull()
 

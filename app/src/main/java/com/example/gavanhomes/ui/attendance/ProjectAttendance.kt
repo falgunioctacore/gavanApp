@@ -121,7 +121,7 @@ fun ProjectAttendance(api: ApiClient, b: Branding, uuid: String, version: Int, o
 
 // ───────────────────────────── day sheet ─────────────────────────────
 
-private val Shown = DateTimeFormatter.ofPattern("EEE, d MMM yyyy", Locale.ENGLISH)
+private val Shown get() = DateTimeFormatter.ofPattern("EEE, " + com.example.gavanhomes.data.AppDates.datePattern, java.util.Locale.ENGLISH)
 
 @Composable
 private fun DaySheet(api: ApiClient, b: Branding, uuid: String, version: Int, date: LocalDate, setDate: (LocalDate) -> Unit, head: JSONObject, canMark: Boolean, onOpen: (Int) -> Unit, onMarked: () -> Unit, onChanged: () -> Unit) {

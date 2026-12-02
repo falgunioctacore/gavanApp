@@ -140,7 +140,7 @@ private fun rangeFor(period: String): Pair<LocalDate, LocalDate>? {
         else -> null
     }
 }
-private val Shown = DateTimeFormatter.ofPattern("d MMM")
+private val Shown get() = com.example.gavanhomes.data.AppDates.short()
 
 /** ₹ in lakh / crore, the way the website prints booking values. */
 private fun rupees(v: Double): String = when {

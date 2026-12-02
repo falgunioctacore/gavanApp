@@ -455,7 +455,7 @@ internal fun LazyListScope.estateProjects(e: JSONObject, onOpenProject: (String)
 private fun whenText(s: String): String = runCatching {
     val d = java.time.LocalDate.parse(s.take(10)); val today = java.time.LocalDate.now()
     val time = s.drop(11).take(5).takeIf { it.length == 5 && it != "00:00" }?.let { " $it" } ?: ""
-    when (d) { today -> "Today$time"; today.plusDays(1) -> "Tomorrow$time"; today.minusDays(1) -> "Yesterday"; else -> d.format(java.time.format.DateTimeFormatter.ofPattern("d MMM")) + time }
+    when (d) { today -> "Today$time"; today.plusDays(1) -> "Tomorrow$time"; today.minusDays(1) -> "Yesterday"; else -> d.format(com.example.gavanhomes.data.AppDates.short()) + time }
 }.getOrDefault(s)
 
 // ───────────────────────────── Finance ─────────────────────────────

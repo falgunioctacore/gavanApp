@@ -44,6 +44,8 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         installSplashScreen()
         super.onCreate(savedInstanceState)
+        com.example.gavanhomes.data.AppDates.init(applicationContext)
+        com.example.gavanhomes.data.AppDates.refresh(applicationContext)      // the date style chosen on the website
         com.example.gavanhomes.data.Net.start(applicationContext)
         com.example.gavanhomes.data.WriteNotice.listener = { com.example.gavanhomes.ui.common.AppToast.fallback(it) }      // a toast after any change, even where a screen showed none
         com.example.gavanhomes.data.WriteNotice.invalidListener = { com.example.gavanhomes.ui.common.AppToast.error(it) }      // a missing / invalid field reported by the server is a toast too

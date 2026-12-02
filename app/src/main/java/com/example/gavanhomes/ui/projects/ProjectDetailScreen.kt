@@ -142,7 +142,7 @@ private fun JSONObject.objects(key: String): List<JSONObject> = optJSONArray(key
 private val Rupees: NumberFormat = NumberFormat.getNumberInstance(Locale("en", "IN")).apply { maximumFractionDigits = 2 }
 private fun money(v: String?): String? = v?.toDoubleOrNull()?.let { "₹" + Rupees.format(it) }
 private fun money(v: Double): String = "₹" + Rupees.format(v)
-private val Pretty = DateTimeFormatter.ofPattern("d MMM yyyy")
+private val Pretty get() = com.example.gavanhomes.data.AppDates.date()
 private fun date(s: String?): LocalDate? = runCatching { LocalDate.parse(s!!.take(10)) }.getOrNull()
 private fun prettyDate(s: String?): String? = date(s)?.format(Pretty)
 

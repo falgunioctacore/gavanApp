@@ -289,7 +289,7 @@ internal fun ExportRequests(api: ApiClient, b: Branding, uuid: String, version: 
 }
 
 private fun bidDayOf(s: String?): String? = runCatching {
-    val d = java.time.LocalDate.parse(s!!.take(10)).format(java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", java.util.Locale.ENGLISH))
+    val d = java.time.LocalDate.parse(s!!.take(10)).format(com.example.gavanhomes.data.AppDates.date())
     if (s.length >= 16) "$d · ${s.substring(11, 16)}" else d
 }.getOrNull()
 

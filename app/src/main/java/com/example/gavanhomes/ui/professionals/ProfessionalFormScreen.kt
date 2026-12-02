@@ -79,7 +79,7 @@ private val TextKeys = listOf(
     "name", "company_name", "email", "phone", "address", "city", "state", "pincode", "license_number", "registration_number",
     "gst_number", "pan_number", "license_expiry", "total_year_of_experience", "expertise_area", "status", "password", "password_confirmation",
 )
-private val Shown = DateTimeFormatter.ofPattern("d MMM yyyy")
+private val Shown get() = com.example.gavanhomes.data.AppDates.date()
 
 /**
  * Create / edit a professional (uuid == null → create) — the website's form: profile, contact, licence & business, documents, login.

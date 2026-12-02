@@ -72,7 +72,7 @@ import java.util.Locale
 
 private val Tabs = listOf("Profile", "Work & pay", "Access")
 private val Rupees: NumberFormat = NumberFormat.getNumberInstance(Locale("en", "IN")).apply { maximumFractionDigits = 2 }
-private val Pretty = DateTimeFormatter.ofPattern("d MMM yyyy")
+private val Pretty get() = com.example.gavanhomes.data.AppDates.date()
 
 private fun JSONObject.strings(key: String): List<String> = optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } } ?: emptyList()
 private fun JSONObject.ints(key: String): List<Int> = optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getInt(it) } } ?: emptyList()

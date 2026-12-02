@@ -93,14 +93,14 @@ private val Tabs = listOf(
     Tab("changes", "Data changes", "✎", "Who changed which record"),
     Tab("visits", "Page visits", "◉", "Pages people opened"),
 )
-private val Shown = DateTimeFormatter.ofPattern("d MMM yyyy")
+private val Shown get() = com.example.gavanhomes.data.AppDates.date()
 
 private fun eventColor(e: String?) = when (e) { "login", "created" -> KitGood; "failed", "deleted" -> KitDanger; "updated" -> ProAmber; else -> Color(0xFF9AA5B8) }
 
 /** "2026-10-28 14:22:28" → "28 Oct 2026, 2:22 PM". */
 private fun whenText(s: String?): String {
     val d = runCatching { java.time.LocalDateTime.parse(s!!.replace(' ', 'T')) }.getOrNull() ?: return s.orEmpty()
-    return d.format(DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a"))
+    return d.format(com.example.gavanhomes.data.AppDates.dateTime())
 }
 
 private class Filters {

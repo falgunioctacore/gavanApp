@@ -72,13 +72,13 @@ private fun whenText(iso: String?): String {
     val zone = ZoneId.systemDefault()
     val local = t.atZone(zone)
     val mins = ChronoUnit.MINUTES.between(t, Instant.now())
-    val clock = local.format(DateTimeFormatter.ofPattern("h:mm a"))
+    val clock = local.format(com.example.gavanhomes.data.AppDates.time())
     return when {
         mins < 1 -> "Just now"
         mins < 60 -> "$mins min ago"
         local.toLocalDate() == LocalDate.now(zone) -> "Today, $clock"
         local.toLocalDate() == LocalDate.now(zone).minusDays(1) -> "Yesterday, $clock"
-        else -> local.format(DateTimeFormatter.ofPattern("d MMM, h:mm a"))
+        else -> local.format(com.example.gavanhomes.data.AppDates.shortDateTime())
     }
 }
 

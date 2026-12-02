@@ -71,7 +71,7 @@ private fun sliceColor(label: String, index: Int): Color = when (label.lowercase
 }
 
 private val Rupees: NumberFormat = NumberFormat.getNumberInstance(Locale("en", "IN")).apply { maximumFractionDigits = 0 }
-private val Short = DateTimeFormatter.ofPattern("d MMM")
+private val Short get() = com.example.gavanhomes.data.AppDates.short()
 
 private fun JSONObject.list(key: String): List<JSONObject> = optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } } ?: emptyList()
 
