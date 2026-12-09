@@ -21,6 +21,8 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -140,6 +142,14 @@ internal fun ProCard(title: String, sub: String? = null, content: @Composable Co
     }
 }
 
+/** A big number that shrinks until it fits on one line ("₹6.36 L" used to break in two on narrow phones). */
+@Composable
+internal fun FitValue(value: String, tint: Color) {
+    var size by androidx.compose.runtime.remember(value.length) { androidx.compose.runtime.mutableFloatStateOf(26f) }
+    Text(value, fontWeight = FontWeight.ExtraBold, fontSize = size.sp, lineHeight = 32.sp, color = tint, maxLines = 1, softWrap = false,
+        onTextLayout = { if (it.hasVisualOverflow && size > 13f) size -= 1.5f })
+}
+
 /** A key number: a coloured edge on top, the small caption, then the number big in that colour. */
 @Composable
 internal fun ProTile(value: String, label: String, modifier: Modifier, tint: Color = KitInk, sub: String? = null) {
@@ -147,7 +157,7 @@ internal fun ProTile(value: String, label: String, modifier: Modifier, tint: Col
         Box(Modifier.fillMaxWidth().height(4.dp).background(if (tint == KitInk) Color(0xFFCBD5E1) else tint))
         Column(Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Text(label.uppercase(), fontSize = 10.5.sp, fontWeight = FontWeight.Bold, color = KitMuted, letterSpacing = 0.4.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(value, fontWeight = FontWeight.ExtraBold, fontSize = 26.sp, color = tint)
+            FitValue(value, tint)
             if (sub != null) Text(sub, fontSize = 11.sp, color = KitMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }

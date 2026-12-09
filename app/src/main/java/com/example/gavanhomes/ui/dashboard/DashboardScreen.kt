@@ -234,7 +234,7 @@ private fun Content(
 
                     Spacer(Modifier.height(16.dp))
                     Row(Modifier.horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (w.has("projectCount")) HeroChip("${w.optInt("projectCount")} projects")
+                        if (w.has("projectCount")) HeroChip("${w.optInt("projectCount")} project${if (w.optInt("projectCount") == 1) "" else "s"}")
                         if (sales != null) HeroChip("${inr(sales.optDouble("value"))} booked")
                         if (sales != null && sales.optDouble("due") > 0) HeroChip("${inr(sales.optDouble("due"))} to collect", Danger.copy(alpha = .55f))
                         else if ((taskStats?.optInt("overdue") ?: 0) > 0) HeroChip("${taskStats!!.optInt("overdue")} overdue", Danger.copy(alpha = .55f))

@@ -443,7 +443,7 @@ internal fun Paged(
     LaunchedEffect(path, query, version, attempt) { load(1) }
 
     Row(Modifier.padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text("$total $noun${if (total == 1) "" else "s"}", color = KitMuted, fontSize = 13.sp, modifier = Modifier.weight(1f))
+        Text("$total ${if (total == 1) noun else if (noun.endsWith("y") && noun.length > 1 && noun[noun.length - 2] !in "aeiou") noun.dropLast(1) + "ies" else if (noun.endsWith("s")) noun + "es" else noun + "s"}", color = KitMuted, fontSize = 13.sp, modifier = Modifier.weight(1f))
         action?.invoke()
     }
     rows.forEach { item(it) }

@@ -148,7 +148,7 @@ internal fun FilesPaged(
     }
     LaunchedEffect(path, query, version, attempt) { load(1) }
 
-    Text("$total $noun${if (total == 1) "" else "s"}", color = KitMuted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 4.dp))
+    Text("$total ${if (total == 1) noun else if (noun.endsWith("y") && noun.length > 1 && noun[noun.length - 2] !in "aeiou") noun.dropLast(1) + "ies" else if (noun.endsWith("s")) noun + "es" else noun + "s"}", color = KitMuted, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 16.dp).padding(top = 10.dp, bottom = 4.dp))
     rows.chunked(columns).forEach { chunk ->
         if (columns == 1) item(chunk[0]) { n -> rows[rows.indexOf(chunk[0])] = n }
         else Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(0.dp)) {

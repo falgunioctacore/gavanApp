@@ -171,7 +171,7 @@ internal fun LazyListScope.estateOverview(e: JSONObject, b: Branding, onTab: (In
     val projects = e.rows("projects")
     if (projects.count { it.optInt("units") > 0 } >= 2) item { ProjectsChart(projects, onOpenProject) }
     if (projects.isNotEmpty()) item {
-        EstateCard("Projects", "${projects.size} projects · tap one to open it", action = "All" to { onTab(2) }) {
+        EstateCard("Projects", "${projects.size} project${if (projects.size == 1) "" else "s"} · tap one to open it", action = "All" to { onTab(2) }) {
             projects.take(3).forEach { p -> ProjectRow(p) { onOpenProject(p.optString("uuid")) } }
         }
     }
@@ -447,7 +447,7 @@ internal fun LazyListScope.estateSales(e: JSONObject) {
 internal fun LazyListScope.estateProjects(e: JSONObject, onOpenProject: (String) -> Unit) {
     val projects = e.rows("projects")
     if (projects.isEmpty()) { item { Text("No projects to show.", color = Muted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(40.dp)) }; return }
-    item { Text("${projects.size} projects · busiest first", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) }
+    item { Text("${projects.size} project${if (projects.size == 1) "" else "s"} · busiest first", color = Muted, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 18.dp, vertical = 8.dp)) }
     projects.forEach { p -> item { Box(Modifier.padding(horizontal = 16.dp, vertical = 5.dp)) { ProjectRow(p) { onOpenProject(p.optString("uuid")) } } } }
 }
 

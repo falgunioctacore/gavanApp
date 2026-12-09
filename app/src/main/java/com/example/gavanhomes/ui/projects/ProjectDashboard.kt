@@ -208,7 +208,7 @@ private fun KpiTile(k: Kpi, modifier: Modifier) {
         Box(Modifier.fillMaxWidth().height(4.dp).background(k.tint))
         Column(Modifier.padding(14.dp)) {
             Text(k.label, fontSize = 11.sp, fontWeight = FontWeight.Bold, color = KitMuted, letterSpacing = 0.5.sp, maxLines = 1)
-            Text(countUp(k.value), fontSize = 26.sp, fontWeight = FontWeight.ExtraBold, color = k.tint)
+            com.example.gavanhomes.ui.professionals.FitValue(countUp(k.value), k.tint)
             Text(k.sub, fontSize = 12.sp, color = KitMuted, maxLines = 1)
         }
     }
