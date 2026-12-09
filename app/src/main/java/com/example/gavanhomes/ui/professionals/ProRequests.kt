@@ -461,6 +461,7 @@ internal fun BillsCard(api: ApiClient, b: Branding) {
     var attempt by remember { mutableIntStateOf(0) }
     var paying by remember { mutableStateOf<JSONObject?>(null) }
     var rejecting by remember { mutableStateOf<JSONObject?>(null) }
+    var adding by remember { mutableStateOf(false) }
     LaunchedEffect(attempt) { d = runCatching { withContext(Dispatchers.IO) { api.get("/professional-bills?status=billed,approved") } }.getOrNull() }
     val x = d ?: return
     val rows = x.rows("data")
@@ -486,6 +487,51 @@ internal fun BillsCard(api: ApiClient, b: Branding) {
                 }
             }
             Spacer(Modifier.height(6.dp))
+        }
+        if (can) Text("＋ Add a bill", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(b.base).clickable { adding = true }.padding(vertical = 12.dp))
+    }
+    if (adding) {
+        var options by remember { mutableStateOf<List<JSONObject>?>(null) }
+        var pick by remember { mutableStateOf<JSONObject?>(null) }
+        var amount by remember { mutableStateOf("") }
+        var gst by remember { mutableStateOf("") }
+        var tds by remember { mutableStateOf("") }
+        var note by remember { mutableStateOf("") }
+        var problem by remember { mutableStateOf<String?>(null) }
+        LaunchedEffect(Unit) { options = runCatching { withContext(Dispatchers.IO) { api.get("/professional-bills/billable").rows("data") } }.getOrDefault(emptyList()) }
+        ModalBottomSheet(onDismissRequest = { adding = false }, containerColor = KitCard) {
+            Column(Modifier.imePadding().navigationBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("Add a bill for a professional", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = KitInk)
+                Text("For a bill that came on paper or WhatsApp. It waits for approval like any other bill.", color = KitMuted, fontSize = 13.sp)
+                val list = options
+                if (list == null) Text("Loading approved requests…", color = KitMuted, fontSize = 14.sp)
+                else if (list.isEmpty()) Text("No approved request is waiting for a bill.", color = KitMuted, fontSize = 14.sp)
+                else {
+                    Text("Approved request *", color = KitMuted, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    list.forEach { o ->
+                        val on = pick?.optInt("assignment_id") == o.optInt("assignment_id")
+                        Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (on) b.base.copy(alpha = .14f) else KitSoft).clickable { pick = o; problem = null }.padding(10.dp)) {
+                            Text(o.str("request") ?: "", fontWeight = FontWeight.Bold, color = KitInk, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(listOfNotNull(o.str("professional"), o.str("project")).joinToString(" · "), color = KitMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    Input("Amount before GST *", amount, { amount = it; problem = null }, problem, keyboard = androidx.compose.ui.text.input.KeyboardType.Decimal)
+                    Input("GST %", gst, { gst = it }, keyboard = androidx.compose.ui.text.input.KeyboardType.Decimal)
+                    Input("TDS %", tds, { tds = it }, keyboard = androidx.compose.ui.text.input.KeyboardType.Decimal)
+                    Input("Note", note, { note = it }, singleLine = false)
+                    Text("Add bill", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(b.base).clickable {
+                        val amt = amount.trim().toDoubleOrNull()
+                        if (pick == null) { problem = "Pick the request."; return@clickable }
+                        if (amt == null || amt < 1) { problem = "Enter the amount."; return@clickable }
+                        val body = JSONObject().put("assignment_id", pick!!.optInt("assignment_id")).put("amount", amt)
+                        gst.trim().toDoubleOrNull()?.let { body.put("gst_percent", it) }
+                        tds.trim().toDoubleOrNull()?.let { body.put("tds_percent", it) }
+                        if (note.isNotBlank()) body.put("note", note.trim())
+                        scope.launch { try { withContext(Dispatchers.IO) { api.send("POST", "/professional-bills", body) }; AppToast.show("Bill added — it waits for approval"); adding = false; attempt++ } catch (e: Exception) { problem = e.message ?: "Could not add the bill." } }
+                    }.padding(vertical = 15.dp))
+                }
+            }
         }
     }
     paying?.let { r ->

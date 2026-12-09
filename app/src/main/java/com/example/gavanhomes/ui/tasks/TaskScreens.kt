@@ -352,6 +352,9 @@ fun TaskDetailScreen(
                         Fact("Type", d.str("type_label"))
                         Fact("Category", d.str("task_category")?.replaceFirstChar { it.uppercase() })
                         Fact("Journey step", d.str("journey_step_name")?.let { "${d.optInt("journey_step")} · $it" })
+                        Fact("Purchase order", listOfNotNull(d.str("purchase_order"), d.str("indent")?.let { "Indent $it" }).joinToString(" · ").ifBlank { null })
+                        Fact("Vehicle", listOfNotNull(d.str("vehicle_no"), d.str("driver_name"), d.str("driver_phone")).joinToString(" · ").ifBlank { null })
+                        Fact("Challan", listOfNotNull(d.str("challan_no"), d.str("challan_date")?.let { prettyDay(it) }).joinToString(" · ").ifBlank { null })
                         if (d.str("lead_phone") != null) Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Fact("Customer / lead", d.str("lead_name") ?: d.str("lead_label"))
                             PhoneActions(d.optString("lead_phone"))
@@ -572,6 +575,13 @@ fun TaskFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack: 
     }
     var statusId by remember { mutableIntStateOf(0) }
     var departmentId by remember { mutableIntStateOf(0) }
+    var poId by remember { mutableIntStateOf(0) }                    // the purchase order this task is about (its indent follows)
+    var poSheet by remember { mutableStateOf(false) }
+    var vehicleNo by remember { mutableStateOf("") }
+    var driverName by remember { mutableStateOf("") }
+    var driverPhone by remember { mutableStateOf("") }
+    var challanNo by remember { mutableStateOf("") }
+    var challanDate by remember { mutableStateOf("") }
     var progress by remember { mutableFloatStateOf(0f) }
     var overdueReason by remember { mutableStateOf("") }
     var people by remember { mutableStateOf<Set<Int>>(emptySet()) }                              // employees / supervisors (users)
@@ -607,6 +617,8 @@ fun TaskFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack: 
                 due = d.str("due_date").orEmpty(); dueTime = d.str("due_time")?.take(5).orEmpty(); statusId = d.optInt("status_id"); departmentId = d.optInt("department_id")
                 reminder = d.str("reminder").orEmpty(); d.str("reminder_custom_at")?.let { remDate = it.take(10); remTime = it.drop(11).take(5) }
                 recurrence = d.str("recurrence").orEmpty(); recDate = d.str("recurrence_custom_date").orEmpty()
+                poId = d.optInt("purchase_order_id"); vehicleNo = d.str("vehicle_no").orEmpty(); driverName = d.str("driver_name").orEmpty(); driverPhone = d.str("driver_phone").orEmpty()
+                challanNo = d.str("challan_no").orEmpty(); challanDate = d.str("challan_date").orEmpty()
                 leadId = d.optInt("lead_id"); leadLabel = d.str("lead_label").orEmpty(); unitId = d.optInt("unit_id"); unitLabel = d.str("unit_label").orEmpty(); category = d.str("task_category").orEmpty(); bookingId = d.optInt("booking_id"); bookingLabel = d.str("where").orEmpty(); journeyStep = d.optInt("journey_step"); progress = d.optInt("progress").toFloat(); overdueReason = d.str("overdue_reason").orEmpty()
                 people = d.optJSONArray("assignee_ids")?.let { a -> (0 until a.length()).map { a.getInt(it) }.toSet() } ?: emptySet()
                 d.optJSONArray("subtask_rows")?.let { a ->
@@ -642,6 +654,10 @@ fun TaskFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack: 
             .put("lead_id", if (leadId > 0) leadId else nul).put("reminder", reminder.ifBlank { nul })
             .put("reminder_custom_date", if (reminder == "custom") remDate.ifBlank { nul } else nul).put("reminder_custom_time", if (reminder == "custom") remTime.ifBlank { nul } else nul)
             .put("booking_id", if (bookingId > 0) bookingId else nul).put("journey_step", if (journeyStep > 0) journeyStep else nul).put("unit_id", if (unitId > 0) unitId else nul).put("task_category", category.ifBlank { nul }).put("recurrence", recurrence.ifBlank { nul }).put("recurrence_custom_date", if (recurrence == "custom") recDate.ifBlank { nul } else nul)
+        // the purchase / delivery details are sent every time, so clearing one clears it
+        body.put("purchase_order_id", if (poId > 0) poId else nul).put("vehicle_no", vehicleNo.trim().ifBlank { nul }).put("driver_name", driverName.trim().ifBlank { nul })
+            .put("driver_phone", driverPhone.trim().ifBlank { nul }).put("challan_no", challanNo.trim().ifBlank { nul }).put("challan_date", challanDate.ifBlank { nul })
+        if (poId == 0) body.put("indent_id", nul)
         if (editing || subs.isNotEmpty()) body.put("subtasks", JSONArray(subs.filter { it.title.isNotBlank() }.map { r -> JSONObject().apply { if (r.id > 0) put("id", r.id); put("title", r.title.trim()); put("priority", r.priority); put("due_date", r.due.ifBlank { nul }); put("assignee_id", JSONArray(r.people.sorted())) } }))
         if (category == "bids" || bidItems.isNotEmpty() || hadBidItems) body.put("bid_items", JSONArray(bidItems.filter { it.id > 0 }.map { r -> JSONObject().put("kind", r.kind).put("id", r.id).put("quantity", r.qty.toDoubleOrNull() ?: 0.0).put("unit", r.unit.ifBlank { nul }) }))
         if (editing) { if (statusId > 0) body.put("status_id", statusId); body.put("progress", progress.toInt()); body.put("overdue_reason", overdueReason.ifBlank { nul }) }
@@ -825,6 +841,15 @@ fun TaskFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack: 
                             PickerField("Department", o.objs("departments").firstOrNull { it.optInt("id") == departmentId }?.optString("name")) { departmentSheet = true }
                         }
 
+                        Card("Purchase and delivery", "Optional - for a delivery or a purchase follow-up") {
+                            PickerField("Purchase order", o.objs("purchase_orders").firstOrNull { it.optInt("id") == poId }?.optString("label")) { poSheet = true }
+                            Input("Vehicle number", vehicleNo, { vehicleNo = it }, null)
+                            Input("Driver name", driverName, { driverName = it }, null)
+                            Input("Driver mobile", driverPhone, { driverPhone = it }, null, keyboard = androidx.compose.ui.text.input.KeyboardType.Phone)
+                            Input("Challan number", challanNo, { challanNo = it }, null)
+                            Input("Challan date (YYYY-MM-DD)", challanDate, { challanDate = it }, errors["challan_date"])
+                        }
+
                         if (editing) Card("Progress", "Where the task stands") {
                             Label("Status")
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -869,6 +894,24 @@ fun TaskFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack: 
                             Text("✎", color = KitMuted, fontSize = 17.sp, modifier = Modifier.clip(CircleShape).clickable { typeDialog = key to label }.padding(horizontal = 10.dp, vertical = 4.dp))
                             Text("🗑", fontSize = 15.sp, modifier = Modifier.clip(CircleShape).clickable { typeDelete = key to label }.padding(horizontal = 8.dp, vertical = 4.dp))
                         }
+                    }
+                }
+            }
+        }
+
+        // purchase order: pick one (its indent follows)
+        if (poSheet) ModalBottomSheet(onDismissRequest = { poSheet = false }, containerColor = com.example.gavanhomes.ui.common.KitCard) {
+            Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("Purchase order", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = KitInk)
+                (listOf(0 to "None") + (options?.objs("purchase_orders").orEmpty().map { it.optInt("id") to it.optString("label") })).forEach { (pid, label) ->
+                    val on = poId == pid
+                    Row(
+                        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(if (on) b.base.copy(alpha = .14f) else com.example.gavanhomes.ui.common.KitSoft)
+                            .clickable { poId = pid; poSheet = false }.padding(14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(label, color = KitInk, fontWeight = if (on) FontWeight.ExtraBold else FontWeight.SemiBold, modifier = Modifier.weight(1f))
+                        if (on) Text("✓", color = b.base, fontWeight = FontWeight.ExtraBold)
                     }
                 }
             }
