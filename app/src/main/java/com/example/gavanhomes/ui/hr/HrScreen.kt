@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
@@ -200,6 +201,7 @@ fun HrScreen(
     var sheet by remember { mutableStateOf<Row_?>(null) }
     var confirmDelete by remember { mutableStateOf<Row_?>(null) }
     var remarksFor by remember { mutableStateOf<Pair<Row_, String>?>(null) }   // reject a request with remarks
+    var projectFor by remember { mutableStateOf<Int?>(null) }                  // an expense / travel request that needs a project before it can be approved
     var leaveApply by remember { mutableStateOf(false) }
     var leaveAction by remember { mutableStateOf<Triple<Int, String, String>?>(null) }  // id, "approve"|"reject", name
     var payRow by remember { mutableStateOf<JSONObject?>(null) }
@@ -236,6 +238,19 @@ fun HrScreen(
     fun toast(m: String) = AppToast.show(m)
 
     /** POST an action and refresh the list. */
+    /** Approve a request. An expense or travel request needs a project: when the server says so, ask which one and send it again. */
+    fun approveRequest(id: Int, projectId: Int? = null) {
+        scope.launch {
+            try {
+                val body = JSONObject().also { if (projectId != null) it.put("project_id", projectId) }
+                val r = withContext(Dispatchers.IO) { api.send("POST", "/hr/requests/$id/approve", body) }
+                toast(r.optString("message", "Request approved")); refresh()
+            } catch (e: ApiException) {
+                if (projectId == null && e.errors.containsKey("project_id")) projectFor = id else toast(e.message ?: "Something went wrong")
+            } catch (e: Exception) { toast(e.message ?: "Something went wrong") }
+        }
+    }
+
     fun post(path: String, body: JSONObject = JSONObject(), ok: String? = null) {
         scope.launch {
             try {
@@ -381,6 +396,23 @@ fun HrScreen(
         }
     }
 
+    projectFor?.let { rid ->
+        var projects by remember { mutableStateOf<List<JSONObject>?>(null) }
+        LaunchedEffect(rid) { projects = runCatching { withContext(Dispatchers.IO) { api.list("projects").items } }.getOrDefault(emptyList()) }
+        ModalBottomSheet(onDismissRequest = { projectFor = null }, containerColor = com.example.gavanhomes.ui.common.KitCard) {
+            Column(Modifier.padding(horizontal = 20.dp).navigationBarsPadding().padding(bottom = 16.dp)) {
+                Text("Which project pays for this?", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = KitInk)
+                Text("An expense or travel request is posted to a project's accounts when it is approved.", color = KitMuted, fontSize = 13.sp, modifier = Modifier.padding(bottom = 10.dp))
+                val list = projects
+                if (list == null) Text("Loading…", color = KitMuted)
+                else if (list.isEmpty()) Text("No project to choose from.", color = KitMuted)
+                else Column(Modifier.heightIn(max = 360.dp).verticalScroll(rememberScrollState())) {
+                    list.forEach { p -> ProSheetAction("▦", p.optString("name")) { projectFor = null; approveRequest(rid, p.optInt("id")) } }
+                }
+            }
+        }
+    }
+
     // ── ⋯ actions on a record ──
     sheet?.let { r ->
         val slug = r.schema.slug
@@ -391,7 +423,7 @@ fun HrScreen(
                 ProSheetAction("◉", "Open details") { sheet = null; onOpen(slug, r.id) }
                 ProSheetAction("✎", "Edit") { sheet = null; onEdit(slug, r.id) }
                 if (slug == "requests" && r.badge == "pending") {
-                    ProSheetAction("✓", "Approve") { sheet = null; post("/hr/requests/${r.id}/approve", JSONObject(), "Request approved") }
+                    ProSheetAction("✓", "Approve") { sheet = null; approveRequest(r.id) }
                     ProSheetAction("✕", "Reject…", danger = true) { remarksFor = r to "reject"; sheet = null }
                 }
                 if (slug == "visitors" && r.badge == "expected") ProSheetAction("✓", "Check in") { sheet = null; post("/hr/visitors/${r.id}/check-in") }
