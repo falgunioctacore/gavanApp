@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -121,7 +122,7 @@ fun ManagementScreen(api: ApiClient, b: Branding, isDirector: Boolean, onBack: (
                 "Agreements" -> AgreementsTab(api, b)
                 "Documents" -> DocumentsTab(api, b)
                 "Partner update" -> PartnerUpdateTab(api, b)
-                "MD overview" -> md?.let { MdOverview(it, b) } ?: Text("Loading…", color = KitMuted, modifier = Modifier.padding(20.dp))
+                "MD overview" -> md?.let { MdOverview(it, b, api) { attempt++ } } ?: Text("Loading…", color = KitMuted, modifier = Modifier.padding(20.dp))
                 "Approval matrix" -> {
                     val m = matrix
                     if (m == null) Text("Loading…", color = KitMuted, modifier = Modifier.padding(20.dp))
@@ -239,7 +240,8 @@ fun ManagementScreen(api: ApiClient, b: Branding, isDirector: Boolean, onBack: (
 private fun mutableMapOfFields(): androidx.compose.runtime.snapshots.SnapshotStateMap<String, String> = androidx.compose.runtime.mutableStateMapOf()
 
 @Composable
-private fun MdOverview(d: JSONObject, b: Branding) {
+private fun MdOverview(d: JSONObject, b: Branding, api: ApiClient, onChanged: () -> Unit) {
+    var passing by remember { mutableStateOf<JSONObject?>(null) }       // the waiting item being passed on
     val shared = d.optJSONArray("shared_logins")
     if (shared != null && shared.length() > 0) ProCard("Shared sign-ins still active", "Retire these before go-live") {
         for (i in 0 until shared.length()) Text(shared.getString(i), color = KitDanger, fontWeight = FontWeight.Bold, fontSize = 13.sp)
@@ -277,9 +279,12 @@ private fun MdOverview(d: JSONObject, b: Branding) {
     val appr = d.objects("approvals")
     ProCard("Waiting for approval", "${appr.size} item(s), oldest first") {
         if (appr.isEmpty()) Text("Nothing is waiting.", color = KitMuted, fontSize = 13.sp)
-        appr.take(25).forEach { a -> Row { Column(Modifier.weight(1f)) { Text("${a.optString("kind")} · ${a.optString("label")}", color = KitInk, fontWeight = FontWeight.Bold, fontSize = 13.sp); Text("waiting ${a.optString("age")}", color = if (a.optInt("days") > 2) KitDanger else KitMuted, fontSize = 11.sp) }
+        appr.take(25).forEach { a -> Row { Column(Modifier.weight(1f)) { Text("${a.optString("kind")} · ${a.optString("label")}", color = KitInk, fontWeight = FontWeight.Bold, fontSize = 13.sp); Text("waiting ${a.optString("age")}", color = if (a.optInt("days") > 2) KitDanger else KitMuted, fontSize = 11.sp)
+                a.optJSONArray("passed")?.takeIf { it.length() > 0 }?.let { p -> Text("Passed to " + (0 until p.length()).joinToString(", ") { p.getString(it) }, color = KitGood, fontSize = 11.sp) }
+                if (a.has("module") && !a.isNull("module")) Text("Pass to another approver", color = ProAmber, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.clickable { passing = a }.padding(top = 4.dp, bottom = 4.dp)) }
             if (!a.isNull("amount")) Text(inr(a.optDouble("amount")), fontWeight = FontWeight.Bold, color = KitInk, fontSize = 13.sp) } }
     }
+    passing?.let { a -> PassSheet(api, a, onDone = { passing = null; onChanged() }) }
     ProCard("Stock by size", "Plots and land by area band") {
         d.objects("inventory").forEach { i ->
             Text(i.optString("band"), fontWeight = FontWeight.Bold, color = KitInk, fontSize = 13.sp)
@@ -302,6 +307,44 @@ private fun MdOverview(d: JSONObject, b: Branding) {
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ProTile("${a?.optInt("receipts") ?: 0}", "Receipts", Modifier.weight(1f)); ProTile("${a?.optInt("grns") ?: 0}", "GRNs", Modifier.weight(1f))
+        }
+    }
+}
+
+/** The Director picks one more approver for a waiting item; that person can then approve or reject just this item. */
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@Composable
+private fun PassSheet(api: ApiClient, item: JSONObject, onDone: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var users by remember { mutableStateOf<List<JSONObject>?>(null) }
+    var picked by remember { mutableIntStateOf(0) }
+    var note by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { users = runCatching { withContext(Dispatchers.IO) { api.get("/management/approval-users") }.objects("data") }.getOrDefault(emptyList()) }
+    ModalBottomSheet(onDismissRequest = onDone, containerColor = com.example.gavanhomes.ui.common.KitCard) {
+        Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("Pass ${item.optString("kind")} ${item.optString("label")}", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = KitInk)
+            Text("They can then approve or reject this one item. They need access to its screen.", color = KitMuted, fontSize = 12.sp)
+            val list = users
+            if (list == null) Text("Loading…", color = KitMuted)
+            else Column(Modifier.heightIn(max = 300.dp).verticalScroll(androidx.compose.foundation.rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                list.forEach { u ->
+                    val on = picked == u.optInt("id")
+                    Text(u.optString("name"), fontWeight = FontWeight.SemiBold, color = if (on) Color.White else KitInk,
+                        modifier = Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(if (on) KitInk else com.example.gavanhomes.ui.common.KitSoft).clickable { picked = u.optInt("id") }.padding(12.dp))
+                }
+            }
+            Input("Note (optional)", note, { note = it })
+            Text(if (busy) "Passing…" else "Pass on", color = Color.White, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().clip(androidx.compose.foundation.shape.RoundedCornerShape(14.dp)).background(if (picked > 0 && !busy) KitInk else KitInk.copy(alpha = .4f)).clickable(enabled = picked > 0 && !busy) {
+                    busy = true
+                    scope.launch {
+                        try {
+                            val r = withContext(Dispatchers.IO) { api.send("POST", "/management/approvals/pass", JSONObject().put("module", item.optString("module")).put("id", item.optInt("id")).put("user_id", picked).put("note", note.trim())) }
+                            AppToast.show(r.optString("message", "Passed on")); onDone()
+                        } catch (e: Exception) { AppToast.show(e.message ?: "Could not pass it on"); busy = false }
+                    }
+                }.padding(vertical = 13.dp))
         }
     }
 }
