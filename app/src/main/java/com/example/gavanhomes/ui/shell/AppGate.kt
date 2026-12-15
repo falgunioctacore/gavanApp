@@ -458,6 +458,10 @@ private fun Home(api: ApiClient, ready: Gate.Ready, branding: Branding, store: S
                             onEdit = { slug, id -> hrSlug = slug; hrId = id; screen = "hrForm" },
                         )
                     }
+                    "loans" -> com.example.gavanhomes.ui.loans.BankLoansScreen(api, branding, onBack = ::backToTeam)
+                    "assetreg" -> com.example.gavanhomes.ui.assets.AssetRegisterScreen(api, branding, onBack = ::backToTeam)
+                    "settings" -> com.example.gavanhomes.ui.settings.SettingsScreen(api, branding, onBack = ::backToTeam)
+                    "imports" -> com.example.gavanhomes.ui.settings.ImportsScreen(api, branding, onBack = ::backToTeam)
                     "audit" -> AuditScreen(api, branding, section = auditSection, onSection = { auditSection = it }, onBack = { screen = "me" })
                     "management" -> com.example.gavanhomes.ui.management.ManagementScreen(api, branding, isDirector = user.roles.any { it.equals("superAdmin", true) }, onBack = ::backToTeam)
                     "hod" -> HodScreen(api, branding, section = hodSection, onSection = { hodSection = it }, onBack = ::goHome)

@@ -191,7 +191,7 @@ fun CustomerDetailScreen(api: ApiClient, b: Branding, uuid: String, id: Int, ver
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var askDelete by remember { mutableStateOf(false) }
-    Detail(api, b, "Customer", "/projects/$uuid/customer-center/customers/$id", version, onBack) { x, _ ->
+    Detail(api, b, "Customer", "/projects/$uuid/customer-center/customers/$id", version, onBack) { x, reload ->
         val can = x.optJSONObject("can") ?: JSONObject()
         Column(Modifier.fillMaxSize().background(KitPage).verticalScroll(rememberScrollState())) {
             HeroBar(b, "Customer", onBack, actions = {
@@ -213,6 +213,7 @@ fun CustomerDetailScreen(api: ApiClient, b: Branding, uuid: String, id: Int, ver
             }
             Card("Identity") { Fact("Gender", x.str("gender")?.let { pretty(it) }); Fact("Date of birth", prettyDay(x.str("dob"))); Fact("Aadhaar", x.str("aadhaar")); Fact("PAN", x.str("pan")); Fact("Occupation", x.str("occupation")) }
             x.objs("booking_list").takeIf { it.isNotEmpty() }?.let { l -> Card("Bookings") { l.forEach { r -> MiniRow(r.optString("ref"), r.str("unit") ?: "", rupees(r.optDouble("value", 0.0)), pretty(r.str("status")) to bookingTint(r.str("status"))) { onOpen("booking", r.optInt("id")) } } } }
+            CustomerFilesCards(api, uuid, id, x, reload, onChanged)
             x.objs("visits").takeIf { it.isNotEmpty() }?.let { l -> Card("Visits") { l.forEach { v -> MiniRow(v.optString("type_label"), whenLabel(v.str("at")) ?: "", null, visitStatus(v.str("status"))) { onOpen("visit", v.optInt("id")) } } } }
             x.objs("issues").takeIf { it.isNotEmpty() }?.let { l -> Card("Issues") { l.forEach { i -> MiniRow(i.optString("title"), i.str("priority")?.let { pretty(it) } ?: "", null, issueStatus(i.str("status"))) { onOpen("issue", i.optInt("id")) } } } }
             x.objs("loans").takeIf { it.isNotEmpty() }?.let { l -> Card("Loans") { l.forEach { n -> MiniRow(n.str("bank") ?: "Loan", "Balance ${rupees(n.optDouble("balance", 0.0))}", rupees(n.optDouble("principal", 0.0)), pretty(n.str("status")) to loanTint(n.str("status"))) { onOpen("loan", n.optInt("id")) } } } }

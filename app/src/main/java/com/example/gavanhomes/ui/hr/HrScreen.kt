@@ -206,6 +206,11 @@ fun HrScreen(
     var supplier by remember { mutableStateOf<JSONObject?>(null) }
 
     val sec = Secs[section]
+    var person by remember { mutableStateOf<Pair<Int, String>?>(null) }   // one employee's attendance, over the list
+    person?.let { (id, name) ->
+        EmployeeAttendanceScreen(api, b, id, name, attMonth) { person = null; loadedAt.clear(); reload++ }
+        return
+    }
     val token = "$reload|$attMonth|$payMonth"
 
     LaunchedEffect(section, token) {
@@ -360,7 +365,7 @@ fun HrScreen(
                             )
                         }
                     }
-                    section == ATTENDANCE -> attendance(d, attMonth, { attMonth = shift(attMonth, it) })
+                    section == ATTENDANCE -> attendance(api, d, attMonth, { attMonth = shift(attMonth, it) }) { id, name -> person = id to name }
                     section == LEAVE -> leaves(d, b, { id, a, who -> leaveAction = Triple(id, a, who) })
                     section == PAYROLL -> payroll(d, payMonth, { payMonth = shift(payMonth, it) }) { payRow = it }
                     else -> suppliers(d, b) { supplier = it }
@@ -565,15 +570,17 @@ private fun MonthBar(month: String, onShift: (Int) -> Unit) {
     }
 }
 
-private fun LazyListScope.attendance(d: JSONObject, month: String, onShift: (Int) -> Unit) {
+private fun LazyListScope.attendance(api: ApiClient, d: JSONObject, month: String, onShift: (Int) -> Unit, onPerson: (Int, String) -> Unit) {
     val rows = d.objects("data")
+    item { ClockCard(api) }
     item { MonthBar(month, onShift) }
     if (rows.isEmpty()) item { Text("No one is tracked for attendance.", color = KitMuted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(40.dp)) }
     items(rows, key = { it.optInt("user_id") }) { r ->
         val today = r.optJSONObject("today")
         val inToday = today != null && !today.isNull("check_in_at")
         Column(
-            Modifier.appear().padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().softShadow(6.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)).background(com.example.gavanhomes.ui.common.KitCard).padding(16.dp),
+            Modifier.appear().padding(horizontal = 16.dp, vertical = 6.dp).fillMaxWidth().softShadow(6.dp, RoundedCornerShape(22.dp)).clip(RoundedCornerShape(22.dp)).background(com.example.gavanhomes.ui.common.KitCard)
+                .clickable { onPerson(r.optInt("user_id"), r.str("name") ?: "Employee") }.padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

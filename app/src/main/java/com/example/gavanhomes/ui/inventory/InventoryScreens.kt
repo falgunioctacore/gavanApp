@@ -467,16 +467,18 @@ fun MaterialFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBa
 
 // ───────────────────────────── issue / return form ─────────────────────────────
 
-private class Line(val material: JSONObject, amount: String) { var amount by mutableStateOf(amount) }
+/** [had] is what the saved document already holds of it, so an edit may use that much again. */
+private class Line(val material: JSONObject, amount: String, val had: Double = 0.0) { var amount by mutableStateOf(amount) }
 
 /**
  * Issue material / return material — the website's forms: the date, who it was issued to (issue) or who returned it to whom (return),
  * remarks, and one line per material with its quantity (an issue cannot take more than is on hand).
  * Data: GET …/inventory-center/options · POST …/inventory-center/issues | returns.
+ * With an [id] the saved document is loaded and changed: PUT …/inventory-center/issues | returns/{id}.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DocFormScreen(api: ApiClient, b: Branding, uuid: String, kind: String, onBack: () -> Unit, onSaved: () -> Unit) {
+fun DocFormScreen(api: ApiClient, b: Branding, uuid: String, kind: String, onBack: () -> Unit, onSaved: () -> Unit, id: Int? = null) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val issue = kind == "issue"
@@ -493,10 +495,33 @@ fun DocFormScreen(api: ApiClient, b: Branding, uuid: String, kind: String, onBac
     var banner by com.example.gavanhomes.ui.common.rememberBannerState()
     var saving by remember { mutableStateOf(false) }
     var sheet by remember { mutableStateOf<String?>(null) }
+    var changed by remember { mutableStateOf(false) }
 
     LaunchedEffect(attempt) {
         loadError = null
-        try { options = withContext(Dispatchers.IO) { api.detail("/projects/$uuid/inventory-center/options") } } catch (e: Exception) { loadError = e.message ?: "Could not load the form" }
+        try {
+            val o = withContext(Dispatchers.IO) { api.detail("/projects/$uuid/inventory-center/options") }
+            if (id != null) {
+                val doc = withContext(Dispatchers.IO) { api.detail("/inventory-center/${if (issue) "issues" else "returns"}/$id") }
+                doc.str("date")?.let { date = it.take(10) }
+                remarks = doc.str("remarks").orEmpty()
+                if (issue) {
+                    people.clear()
+                    doc.optJSONArray("user_ids")?.let { a -> (0 until a.length()).forEach { people.add(a.getInt(it)) } }
+                } else {
+                    by = doc.optInt("return_by"); to = doc.optInt("return_to")
+                }
+                val materials = o.objs("materials").associateBy { it.optInt("id") }
+                lines.clear()
+                doc.objs("lines").forEach { l ->
+                    // a material that has since been deleted is not in the options, but stays on its old document
+                    val m = materials[l.optInt("material_id")] ?: JSONObject().put("id", l.optInt("material_id")).put("name", l.optString("name")).put("unit", l.optString("unit")).put("on_hand", 0.0)
+                    val had = l.optDouble("qty", 0.0)
+                    lines.add(Line(m, qty(had).replace(",", ""), had))
+                }
+            }
+            options = o
+        } catch (e: Exception) { loadError = e.message ?: "Could not load the form" }
     }
 
     fun save() {
@@ -505,8 +530,8 @@ fun DocFormScreen(api: ApiClient, b: Branding, uuid: String, kind: String, onBac
         if (!issue && to <= 0) problems["return_to"] = "Choose who it was returned to."
         val filled = lines.filter { (it.amount.toDoubleOrNull() ?: 0.0) > 0 }
         if (filled.isEmpty()) problems["materials"] = "Add at least one material with a quantity."
-        if (issue) filled.firstOrNull { it.amount.toDouble() > it.material.optDouble("on_hand", 0.0) + 0.0001 }?.let {
-            problems["materials"] = "${it.material.optString("name")}: only ${qty(it.material.optDouble("on_hand", 0.0))} ${it.material.optString("unit")} on hand."
+        if (issue) filled.firstOrNull { it.amount.toDouble() > it.material.optDouble("on_hand", 0.0) + it.had + 0.0001 }?.let {
+            problems["materials"] = "${it.material.optString("name")}: only ${qty(it.material.optDouble("on_hand", 0.0) + it.had)} ${it.material.optString("unit")} available."
         }
         if (problems.isNotEmpty()) { errors = problems; banner = problems.values.first(); return }
         val body = JSONObject().put(if (issue) "issue_date" else "return_date", date).put("remarks", remarks.trim().ifBlank { JSONObject.NULL })
@@ -515,8 +540,11 @@ fun DocFormScreen(api: ApiClient, b: Branding, uuid: String, kind: String, onBac
         errors = emptyMap(); banner = null; saving = true
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { api.send("POST", "/projects/$uuid/inventory-center/${if (issue) "issues" else "returns"}", body) }
-                AppToast.show(if (issue) "Material issued" else "Material returned")
+                withContext(Dispatchers.IO) {
+                    if (id == null) api.send("POST", "/projects/$uuid/inventory-center/${if (issue) "issues" else "returns"}", body)
+                    else api.send("PUT", "/inventory-center/${if (issue) "issues" else "returns"}/$id", body)
+                }
+                AppToast.show(if (id != null) "Changes saved" else if (issue) "Material issued" else "Material returned")
                 onSaved()
             } catch (e: ApiException) { errors = e.errors; banner = e.errors.values.firstOrNull { it.isNotBlank() } ?: e.message }
             catch (e: Exception) { banner = e.message ?: "Could not save" }
@@ -524,8 +552,8 @@ fun DocFormScreen(api: ApiClient, b: Branding, uuid: String, kind: String, onBac
         }
     }
 
-    val title = if (issue) "Issue material" else "Return material"
-    val back = leaveGuard(lines.isNotEmpty() || remarks.isNotBlank(), onBack)
+    val title = if (id != null) (if (issue) "Edit material issue" else "Edit material return") else if (issue) "Issue material" else "Return material"
+    val back = leaveGuard(if (id != null) changed else lines.isNotEmpty() || remarks.isNotBlank(), onBack)
     val o = options ?: return Waiting(b, title, loadError, onBack) { attempt++ }
     val users = o.objs("users")
     Column(Modifier.fillMaxSize().background(KitPage)) {
@@ -533,30 +561,30 @@ fun DocFormScreen(api: ApiClient, b: Branding, uuid: String, kind: String, onBac
         Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
             Column(Modifier.widthIn(max = 720.dp).fillMaxSize().verticalScroll(rememberScrollState()).imePadding().padding(vertical = 8.dp)) {
                 Banner(banner)
-                Card(if (issue) "Issue" else "Return", "The number is given when it is saved") {
-                    DatePick(if (issue) "Issue date" else "Return date", date, errors[if (issue) "issue_date" else "return_date"]) { date = it }
+                Card(if (issue) "Issue" else "Return", if (id != null) "The number stays the same" else "The number is given when it is saved") {
+                    DatePick(if (issue) "Issue date" else "Return date", date, errors[if (issue) "issue_date" else "return_date"]) { date = it; changed = true }
                     if (issue) {
                         PickerField("Issued to", people.mapNotNull { p -> users.firstOrNull { it.optInt("id") == p }?.optString("name") }.joinToString(", ").ifBlank { null }, errors["issued_by"]) { sheet = "people" }
                     } else {
                         PickerField("Returned by", users.firstOrNull { it.optInt("id") == by }?.optString("name"), errors["returned_by"]) { sheet = "by" }
                         PickerField("Returned to", users.firstOrNull { it.optInt("id") == to }?.optString("name"), errors["return_to"]) { sheet = "to" }
                     }
-                    Input("Remarks", remarks, { remarks = it }, singleLine = false)
+                    Input("Remarks", remarks, { remarks = it; changed = true }, singleLine = false)
                 }
                 Card("Materials", if (issue) "What goes out, and how much" else "What comes back, and how much") {
                     errors["materials"]?.let { Text(it, color = KitDanger, fontSize = 12.sp, fontWeight = FontWeight.SemiBold) }
                     lines.forEachIndexed { i, l ->
-                        val have = l.material.optDouble("on_hand", 0.0)
+                        val have = l.material.optDouble("on_hand", 0.0) + l.had
                         val over = issue && (l.amount.toDoubleOrNull() ?: 0.0) > have + 0.0001
                         Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(com.example.gavanhomes.ui.common.KitSoft).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Column(Modifier.weight(1f)) {
                                     Text(l.material.optString("name"), color = KitInk, fontWeight = FontWeight.Bold, fontSize = 15.sp)
-                                    Text("${qty(have)} ${l.material.optString("unit")} on hand", color = if (over) KitDanger else KitMuted, fontSize = 12.sp)
+                                    Text("${qty(have)} ${l.material.optString("unit")} ${if (id != null && issue) "available" else "on hand"}", color = if (over) KitDanger else KitMuted, fontSize = 12.sp)
                                 }
-                                Text("✕", color = KitDanger, fontSize = 15.sp, modifier = Modifier.clip(CircleShape).background(KitDanger.copy(alpha = .1f)).clickable { lines.removeAt(i) }.padding(horizontal = 10.dp, vertical = 5.dp))
+                                Text("✕", color = KitDanger, fontSize = 15.sp, modifier = Modifier.clip(CircleShape).background(KitDanger.copy(alpha = .1f)).clickable { lines.removeAt(i); changed = true }.padding(horizontal = 10.dp, vertical = 5.dp))
                             }
-                            Input("Quantity (${l.material.optString("unit")})", l.amount, { l.amount = it.filter { c -> c.isDigit() || c == '.' } }, if (over) "More than is on hand" else null, keyboard = KeyboardType.Decimal)
+                            Input("Quantity (${l.material.optString("unit")})", l.amount, { l.amount = it.filter { c -> c.isDigit() || c == '.' }; changed = true }, if (over) "More than is on hand" else null, keyboard = KeyboardType.Decimal)
                         }
                     }
                     Text(
@@ -567,13 +595,13 @@ fun DocFormScreen(api: ApiClient, b: Branding, uuid: String, kind: String, onBac
                 Spacer(Modifier.height(12.dp))
             }
         }
-        SaveBar(if (issue) "Issue material" else "Return material", saving, b, ::save)
+        SaveBar(if (id != null) "Save changes" else if (issue) "Issue material" else "Return material", saving, b, ::save)
     }
     when (sheet) {
-        "material" -> MaterialPickSheet(o.objs("materials"), b, exclude = lines.map { it.material.optInt("id") }.toSet(), onClose = { sheet = null }) { m -> lines.add(Line(m, "")); sheet = null }
-        "people" -> PeoplePick(users, people.toSet(), b, "Issued to", onClose = { sheet = null }) { picked -> people.clear(); people.addAll(picked); sheet = null }
-        "by" -> ChoiceSheet("Returned by", users.map { Choice(it.optInt("id").toString(), it.optString("name")) }, by.takeIf { it > 0 }?.toString(), b, onClose = { sheet = null }) { by = it.toIntOrNull() ?: 0; sheet = null }
-        "to" -> ChoiceSheet("Returned to", users.map { Choice(it.optInt("id").toString(), it.optString("name")) }, to.takeIf { it > 0 }?.toString(), b, onClose = { sheet = null }) { to = it.toIntOrNull() ?: 0; sheet = null }
+        "material" -> MaterialPickSheet(o.objs("materials"), b, exclude = lines.map { it.material.optInt("id") }.toSet(), onClose = { sheet = null }) { m -> lines.add(Line(m, "")); changed = true; sheet = null }
+        "people" -> PeoplePick(users, people.toSet(), b, "Issued to", onClose = { sheet = null }) { picked -> people.clear(); people.addAll(picked); changed = true; sheet = null }
+        "by" -> ChoiceSheet("Returned by", users.map { Choice(it.optInt("id").toString(), it.optString("name")) }, by.takeIf { it > 0 }?.toString(), b, onClose = { sheet = null }) { by = it.toIntOrNull() ?: 0; changed = true; sheet = null }
+        "to" -> ChoiceSheet("Returned to", users.map { Choice(it.optInt("id").toString(), it.optString("name")) }, to.takeIf { it > 0 }?.toString(), b, onClose = { sheet = null }) { to = it.toIntOrNull() ?: 0; changed = true; sheet = null }
     }
 }
 
@@ -609,7 +637,7 @@ internal fun PeoplePick(users: List<JSONObject>, current: Set<Int>, b: Branding,
 /** An issue or return: number, date, people, remarks and its lines; Delete takes its stock effect back. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DocDetailScreen(api: ApiClient, b: Branding, kind: String, id: Int, onBack: () -> Unit, onChanged: () -> Unit) {
+fun DocDetailScreen(api: ApiClient, b: Branding, kind: String, id: Int, onBack: () -> Unit, onChanged: () -> Unit, onEdit: (Int) -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val issue = kind == "issue"
@@ -624,7 +652,10 @@ fun DocDetailScreen(api: ApiClient, b: Branding, kind: String, id: Int, onBack: 
     val x = d ?: return Waiting(b, title, error, onBack) { attempt++ }
     val can = x.optJSONObject("can") ?: JSONObject()
     Column(Modifier.fillMaxSize().background(KitPage).verticalScroll(rememberScrollState())) {
-        HeroBar(b, title, onBack, actions = { if (can.optBoolean("delete")) DeleteButton { askDelete = true } }) {
+        HeroBar(b, title, onBack, actions = {
+            if (can.optBoolean("edit")) { HeroButton("✎") { onEdit(id) }; Spacer(Modifier.size(8.dp)) }
+            if (can.optBoolean("delete")) DeleteButton { askDelete = true }
+        }) {
             Column {
                 Text(x.optString("number"), color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.ExtraBold)
                 Text(prettyDay(x.str("date")) ?: "—", color = Color.White.copy(alpha = .8f), fontSize = 13.sp)

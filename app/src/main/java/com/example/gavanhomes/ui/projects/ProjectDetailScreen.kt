@@ -414,7 +414,8 @@ fun ProjectDetailScreen(api: ApiClient, b: Branding, uuid: String, onBack: () ->
                     "material" -> com.example.gavanhomes.ui.inventory.MaterialDetailScreen(api, b, uuid, iid, inventoryVersion, onBack = ::pop, onEdit = { inventoryStack.add("edit-material" to it) }, onChanged = { inventoryVersion++ })
                     "new-material", "edit-material" -> com.example.gavanhomes.ui.inventory.MaterialFormScreen(api, b, uuid, iid.takeIf { it > 0 }, onBack = ::pop, onSaved = { inventoryVersion++; pop() })
                     "new-issue", "new-return" -> com.example.gavanhomes.ui.inventory.DocFormScreen(api, b, uuid, kind.removePrefix("new-"), onBack = ::pop, onSaved = { inventoryVersion++; pop() })
-                    else -> com.example.gavanhomes.ui.inventory.DocDetailScreen(api, b, kind, iid, onBack = ::pop, onChanged = { inventoryVersion++ })
+                    "edit-issue", "edit-return" -> com.example.gavanhomes.ui.inventory.DocFormScreen(api, b, uuid, kind.removePrefix("edit-"), onBack = ::pop, onSaved = { inventoryVersion++; pop() }, id = iid)
+                    else -> com.example.gavanhomes.ui.inventory.DocDetailScreen(api, b, kind, iid, onBack = ::pop, onChanged = { inventoryVersion++ }, onEdit = { inventoryStack.add("edit-$kind" to it) })
                 }
             }
         }

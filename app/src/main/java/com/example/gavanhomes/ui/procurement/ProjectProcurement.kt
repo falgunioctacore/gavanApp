@@ -473,10 +473,32 @@ private fun Comparison(api: ApiClient, b: Branding, uuid: String, version: Int, 
 
 @Composable
 private fun Approvals(api: ApiClient, b: Branding, uuid: String, version: Int, onOpen: (String, Int) -> Unit) {
-    Loaded(api, b, "/projects/$uuid/procurement-center/approvals", version) { r ->
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()
+    var bump by remember { mutableIntStateOf(0) }
+    var approving by remember { mutableStateOf<JSONObject?>(null) }
+    var rejecting by remember { mutableStateOf<JSONObject?>(null) }
+    Loaded(api, b, "/projects/$uuid/procurement-center/approvals", version + bump) { r ->
         val d = r.optJSONObject("data") ?: JSONObject()
-        val indents = d.objs("indents"); val pos = d.objs("pos"); val invoices = d.objs("invoices")
-        if (indents.isEmpty() && pos.isEmpty() && invoices.isEmpty()) Text("Nothing is waiting for approval.", color = KitMuted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 40.dp))
+        val indents = d.objs("indents"); val pos = d.objs("pos"); val invoices = d.objs("invoices"); val payments = d.objs("payments")
+        if (payments.isNotEmpty()) Card("Supplier payments to check", "${payments.size} prepared by Accounts, waiting for the second check") {
+            payments.forEach { p ->
+                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(com.example.gavanhomes.ui.common.KitSoft).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(p.str("vendor") ?: p.optString("ref"), color = KitInk, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(listOfNotNull(p.str("ref"), p.str("po"), p.str("invoice")?.let { "Bill $it" }, p.str("mode"), prettyDay(p.str("date")), p.str("by")?.let { "by $it" }).joinToString(" · "), color = KitMuted, fontSize = 12.sp)
+                        }
+                        Text(rupees(p.optDouble("amount", 0.0)), color = KitInk, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp)
+                    }
+                    if (p.optBoolean("can_decide")) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Approve", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(KitGood).clickable { approving = p }.padding(vertical = 10.dp))
+                        Text("Reject", color = KitDanger, fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(KitDanger.copy(alpha = .12f)).clickable { rejecting = p }.padding(vertical = 10.dp))
+                    } else Text(p.str("blocked") ?: "Waiting for ${p.optString("checker")}", color = InvAmber, fontSize = 12.sp)
+                }
+            }
+        }
+        if (indents.isEmpty() && pos.isEmpty() && invoices.isEmpty() && payments.isEmpty()) Text("Nothing is waiting for approval.", color = KitMuted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 40.dp))
         if (indents.isNotEmpty()) Card("Indents without a PO", "${indents.size} open, nothing ordered yet") {
             indents.forEach { i -> MiniRow(i.optString("number"), listOfNotNull(i.str("purpose"), prettyDay(i.str("date")), i.str("by")).joinToString(" · "), null, i.str("priority")?.let { it to priorityTint(it) } ?: ("Open" to InvBlue)) { onOpen("indent", i.optInt("id")) } }
         }
@@ -485,6 +507,16 @@ private fun Approvals(api: ApiClient, b: Branding, uuid: String, version: Int, o
         }
         if (invoices.isNotEmpty()) Card("Invoices to verify", "${invoices.size} pending — verified on the website") {
             invoices.forEach { v -> MiniRow(v.str("number") ?: "Invoice #${v.optInt("id")}", listOfNotNull(v.str("po"), v.str("vendor"), prettyDay(v.str("date"))).joinToString(" · "), rupees(v.optDouble("amount", 0.0)), "Pending" to InvAmber) { onOpen("po", v.optInt("po_id")) } }
+        }
+    }
+    approving?.let { p ->
+        com.example.gavanhomes.ui.common.SwalConfirm(title = "Approve ${p.optString("ref")}?", text = "${rupees(p.optDouble("amount", 0.0))} to ${p.str("vendor") ?: "the supplier"} goes out and is posted to the books.", confirmText = "Yes, approve", confirmColor = KitGood,
+            onCancel = { approving = null },
+            onConfirm = { approving = null; act(context, scope, "Payment approved", { api.send("POST", "/procurement-center/payments/${p.optInt("id")}/check", JSONObject()) }) { bump++ } })
+    }
+    rejecting?.let { p ->
+        ReasonSheet("Turn down ${p.optString("ref")}", "Why is this payment being turned down?", "Reject payment", KitDanger, onClose = { rejecting = null }) { reason ->
+            rejecting = null; act(context, scope, "Payment turned down", { api.send("POST", "/procurement-center/payments/${p.optInt("id")}/reject", JSONObject().put("remarks", reason)) }) { bump++ }
         }
     }
 }

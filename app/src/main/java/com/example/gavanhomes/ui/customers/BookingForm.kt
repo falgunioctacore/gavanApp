@@ -203,10 +203,12 @@ fun BookingFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, lead:
     fun bsp() = num(f["cost_bsp"])
     // plot booking: no cash; stamp duty, registration and legal charges stay outside the total; the discount comes off it (the server applies the same rules)
     fun plotBooking() = opts.optBoolean("plot_project") || units.any { it.optInt("id").toString() == f["inv_id"] && it.optBoolean("is_plot") }
+    // new bookings (and older ones that were made that way) keep stamp duty, registration and legal charges out of the total
+    fun outside() = plotBooking() || id == null || f["charges_outside_total"] == "1"
     fun total(): Double {
-        if (!plotBooking()) return CostLines.sumOf { num(f[it.first]) }
+        if (!outside()) return CostLines.sumOf { num(f[it.first]) }
         val sum = CostLines.filter { it.first !in listOf("cost_stamp_duty", "cost_registration", "cost_legal_docs") }.sumOf { num(f[it.first]) }
-        return (sum - num(f["plot_form[discount_amount]"])).coerceAtLeast(0.0)
+        return (sum - (if (plotBooking()) num(f["plot_form[discount_amount]"]) else 0.0)).coerceAtLeast(0.0)
     }
     fun base() = if (bsp() > 0) bsp() else total()
     val isPlot = id == null && (opts.optJSONArray("plot_schedule")?.length() ?: 0) > 0
@@ -367,7 +369,7 @@ fun BookingFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, lead:
                         Input(l + if (auto1) "  (auto)" else "", f[k].orEmpty(), { f[k] = it.filter { c -> c.isDigit() || c == '.' }; recalc() }, errors[k], keyboard = KeyboardType.Decimal)
                     }
                     Fact("Total consideration", rupees(total()))
-                    if (plotBooking()) Text("Plot booking: stamp duty, registration and legal charges are paid by the buyer directly and are not in this total. The discount is taken off it.", color = KitMuted, fontSize = 12.sp)
+                    if (outside()) Text(if (plotBooking()) "Plot booking: stamp duty, registration and legal charges are paid by the buyer directly and are not in this total. The discount is taken off it." else "Stamp duty, registration and legal charges are paid by the buyer directly and are not in this total.", color = KitMuted, fontSize = 12.sp)
                     if (liveEdit() && priceChanged()) Input("Reason for the price change (needs a booking approver)", f["price_change_reason"].orEmpty(), { f["price_change_reason"] = it }, errors["price_change_reason"], singleLine = false)
                     if (inWords(total()).isNotBlank()) Text(inWords(total()), color = KitMuted, fontSize = 12.sp)
                 }

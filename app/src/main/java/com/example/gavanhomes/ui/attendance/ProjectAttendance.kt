@@ -110,11 +110,12 @@ fun ProjectAttendance(api: ApiClient, b: Branding, uuid: String, version: Int, o
     }
     val can = h.optJSONObject("can") ?: JSONObject()
     ProvideFab(listOfNotNull(FabAction("worker", "Add worker", KitInk, "☺").takeIf { can.optBoolean("create_worker") })) { onNew() }
-    val pages = listOf(Page("day", "Day sheet"), Page("month", "Month"))
+    val pages = listOf(Page("day", "Day sheet"), Page("staff", "Site staff"), Page("month", "Month"))
     val index = pages.indexOfFirst { it.key == view }.coerceAtLeast(0)
     ModulePages("Labour attendance", pages.map { it.label }, index) { view = pages[it].key }
     when (pages[index].key) {
         "day" -> DaySheet(api, b, uuid, version + local, date, { date = it }, h, can.optBoolean("mark"), onOpen, onMarked = { tick++ }) { local++ }
+        "staff" -> StaffSheet(api, b, uuid, version + local)
         else -> { com.example.gavanhomes.ui.common.ModuleTrend(api, uuid, "attendance", version + local); MonthView(api, b, uuid, version + local, onOpen) }
     }
 }

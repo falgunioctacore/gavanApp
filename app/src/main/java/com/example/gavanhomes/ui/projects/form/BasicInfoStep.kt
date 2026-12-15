@@ -50,6 +50,7 @@ fun BasicInfoStep(
         FormCard("Project details") {
             Field(form, "name", "Project name *")
             Field(form, "code", "Project code (auto-generated if blank)")
+            Field(form, "booking_code", "Booking number code (e.g. AH → AH-BK-001)")
             PickerField("Status *", statuses.firstOrNull { it.id.toString() == form.get("status_id") }?.label, err["status_id"]) { openPicker("status") }
             PickerField("Project types", form.types.sorted().joinToString(", ").ifEmpty { null }, err["type"]) { openPicker("types") }
             Field(form, "description", "Description", singleLine = false)

@@ -101,7 +101,7 @@ import java.time.LocalDate
 private fun JSONObject.strings(key: String): List<String> = optJSONArray(key)?.let { a -> (0 until a.length()).map { a.getString(it) } }.orEmpty()
 
 /** Run [call] off the main thread; toast [ok] (or the server's message) and then [done], or toast the error. */
-private fun act(context: android.content.Context, scope: kotlinx.coroutines.CoroutineScope, ok: String, call: () -> JSONObject, done: () -> Unit) {
+internal fun act(context: android.content.Context, scope: kotlinx.coroutines.CoroutineScope, ok: String, call: () -> JSONObject, done: () -> Unit) {
     scope.launch {
         try {
             val r = withContext(Dispatchers.IO) { call() }
@@ -292,7 +292,7 @@ internal fun ActionButton(label: String, c: Color, onClick: () -> Unit) {
 /** Ask for a reason (required), then [onDone] with it. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReasonSheet(title: String, label: String, button: String, c: Color, onClose: () -> Unit, onDone: (String) -> Unit) {
+internal fun ReasonSheet(title: String, label: String, button: String, c: Color, onClose: () -> Unit, onDone: (String) -> Unit) {
     var text by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     ModalBottomSheet(onDismissRequest = onClose, containerColor = com.example.gavanhomes.ui.common.KitCard) {

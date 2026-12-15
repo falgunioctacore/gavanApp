@@ -102,6 +102,8 @@ fun InventoryStep(
     var confirmBulk by remember { mutableStateOf(false) }
     var undoIds by remember { mutableStateOf<List<Int>>(emptyList()) }   // server ids deleted a moment ago — "Undo" brings them back
     var importMode by remember { mutableStateOf(ImportMode.Merge) }
+    var bulkAdd by remember { mutableStateOf(false) }
+    var copyFrom by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     val cols = columns[current].orEmpty()
@@ -221,6 +223,18 @@ fun InventoryStep(
                 )
             }
         }
+        item {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 2.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "＋ Bulk add", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = KitInk, textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(com.example.gavanhomes.ui.common.KitCard).bounceClick { bulkAdd = true }.padding(vertical = 12.dp),
+                )
+                if (api != null && uuid != null) Text(
+                    "⎘ Copy from project", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = KitInk, textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).background(com.example.gavanhomes.ui.common.KitCard).bounceClick { copyFrom = true }.padding(vertical = 12.dp),
+                )
+            }
+        }
 
         // leftovers of the old duplicate bug (no number / the same number twice): say so, and offer to select them
         if (extras.isNotEmpty() && !selectMode) item {
@@ -301,12 +315,21 @@ fun InventoryStep(
         onDismiss = { importing = false; csv = null },
     )
 
+    if (bulkAdd) BulkAddSheet(current, units, cols) { bulkAdd = false }
+    if (copyFrom && api != null && uuid != null) CopyUnitsSheet(api, uuid, onCopied = { rows ->
+        rows.forEach { row ->
+            val list = form.unitsOf(row.optString("type"))
+            if (list.none { it.savedId == row.optString("id").toIntOrNull() }) list.add(UnitState(row))
+        }
+    }) { copyFrom = false }
+
     editing?.let { u ->
         UnitEditor(
             u, cols, form, current, units.indexOf(u), pick, view,
             onDismiss = { if (u.key == null && u.savedId == null) units.remove(u); editing = null },   // a new unit left without a number is dropped, not kept blank
             onDuplicate = { units.add(units.indexOf(u) + 1, u.duplicate()); editing = null },
             onDelete = { editing = null; removeUnits(listOf(u)) },
+            hold = if (api != null && uuid != null) ({ HoldRow(api, uuid, u) }) else null,
         )
     }
 
@@ -354,7 +377,7 @@ private fun UnitCard(u: UnitState, index: Int, idKey: String, hasError: Boolean,
 private fun UnitEditor(
     u: UnitState, cols: List<InvColumn>, form: ProjectForm, type: String, index: Int,
     pick: (FileSlot) -> Unit, view: (String) -> Unit,
-    onDismiss: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit,
+    onDismiss: () -> Unit, onDuplicate: () -> Unit, onDelete: () -> Unit, hold: (@Composable () -> Unit)? = null,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
     val sheet = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -389,6 +412,7 @@ private fun UnitEditor(
                         )
                     }
                 }
+                hold?.invoke()
                 Row(Modifier.fillMaxWidth().padding(top = 4.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         "Duplicate", fontWeight = FontWeight.Bold, color = KitInk, textAlign = TextAlign.Center,

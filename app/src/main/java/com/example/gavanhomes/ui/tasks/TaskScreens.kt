@@ -138,6 +138,8 @@ fun TaskDetailScreen(
     }
     BackHandler(enabled = true) { onBack() }
 
+    var askRemark by remember { mutableStateOf(false) }   // a site task needs a remark before it can be completed
+
     /** Runs a write, toasts the outcome and reloads the task. */
     fun act(success: String?, call: () -> Unit, after: () -> Unit = {}) {
         if (busy) return
@@ -147,22 +149,24 @@ fun TaskDetailScreen(
                 withContext(Dispatchers.IO) { call() }
                 if (success != null) AppToast.show(success)
                 after(); onChanged(); attempt++
-            } catch (e: Exception) { AppToast.show(e.message ?: "Could not save") }
+            } catch (e: Exception) { if (needsRemark(e)) askRemark = true else AppToast.show(e.message ?: "Could not save") }
             busy = false
         }
     }
     fun quick(vararg pairs: Pair<String, Any?>) = act("Saved", { api.send("POST", "/task-center/$id/quick", JSONObject().apply { pairs.forEach { (k, v) -> put(k, v ?: JSONObject.NULL) } }) })
     // "Mark complete": the server also completes the customer's journey step when this was its last open task, and creates the next step's task
-    fun complete() {
+    fun complete(remark: String? = null) {
         var msg = "Task completed"
         act(null, {
             val sid = t?.objs("statuses")?.firstOrNull { it.optString("name") == "Completed" }?.optInt("id") ?: 0
-            val r = api.send("POST", "/task-center/$id/status", JSONObject().put("status_id", sid))
+            val r = api.send("POST", "/task-center/$id/status", JSONObject().put("status_id", sid).apply { if (remark != null) put("remark", remark) })
             r.optJSONObject("handover")?.let { h ->
                 msg = listOfNotNull(h.optString("step_done").takeIf { it.isNotBlank() }?.let { "$it step done" }, h.optString("next_step").takeIf { it.isNotBlank() }?.let { "next task: $it" }).joinToString(" · ").ifBlank { msg }
             }
         }, after = { AppToast.show(msg) })
     }
+
+    if (askRemark) CompletionRemarkSheet(onClose = { askRemark = false }) { r -> askRemark = false; complete(r) }
 
     val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
         val f = uri?.let { readPicked(context, it, 10) } ?: return@rememberLauncherForActivityResult

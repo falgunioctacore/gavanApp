@@ -63,6 +63,7 @@ internal fun MyDayPage(api: ApiClient, b: Branding, uuid: String, version: Int, 
     var attempt by remember { mutableIntStateOf(0) }
     var busy by remember { mutableIntStateOf(0) }                                   // the task whose status is being saved
     var askDone by remember { mutableStateOf<JSONObject?>(null) }
+    var askRemark by remember { mutableStateOf<Triple<Int, Int, String>?>(null) }   // a site task being completed needs a remark first
     var review by remember { mutableIntStateOf(0) }                                 // a professional's submission opened for a decision
 
     LaunchedEffect(uuid, version, attempt) {
@@ -71,13 +72,13 @@ internal fun MyDayPage(api: ApiClient, b: Branding, uuid: String, version: Int, 
         catch (e: Exception) { error = e.message ?: "Could not load your tasks" }
     }
 
-    fun setStatus(id: Int, statusId: Int, done: String) {
+    fun setStatus(id: Int, statusId: Int, done: String, remark: String? = null) {
         busy = id
         scope.launch {
             try {
-                withContext(Dispatchers.IO) { api.send("POST", "/task-center/$id/status", JSONObject().put("status_id", statusId)) }
+                withContext(Dispatchers.IO) { api.send("POST", "/task-center/$id/status", JSONObject().put("status_id", statusId).apply { if (remark != null) put("remark", remark) }) }
                 AppToast.show(done); attempt++; onChanged()
-            } catch (e: Exception) { AppToast.show(e.message ?: "Could not update the task") }
+            } catch (e: Exception) { if (needsRemark(e)) askRemark = Triple(id, statusId, done) else AppToast.show(e.message ?: "Could not update the task") }
             busy = 0
         }
     }
@@ -141,6 +142,8 @@ internal fun MyDayPage(api: ApiClient, b: Branding, uuid: String, version: Int, 
             modifier = Modifier.fillMaxWidth().clickable { onAllMine() }.padding(16.dp),
         )
     }
+
+    askRemark?.let { (tid, sid, done) -> CompletionRemarkSheet(onClose = { askRemark = null }) { r -> askRemark = null; setStatus(tid, sid, done, r) } }
 
     askDone?.let { t ->
         AlertDialog(

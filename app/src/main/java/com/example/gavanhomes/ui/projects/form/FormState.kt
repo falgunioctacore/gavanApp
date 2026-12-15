@@ -142,7 +142,7 @@ fun unitKeyOf(v: Map<String, String>): String? {
 }
 
 /** Plain-value columns (one text box each), grouped the way the website groups them. */
-val ProjectKeys = listOf("name", "code", "status_id", "leader_id", "description", "address", "city", "state", "pincode", "phone", "email", "start_date", "end_date")
+val ProjectKeys = listOf("name", "code", "booking_code", "status_id", "leader_id", "description", "address", "city", "state", "pincode", "phone", "email", "start_date", "end_date")
 val DeveloperKeys = listOf("developer_name", "developer_pan", "developer_gst", "developer_address")   // the lead developer, kept in step with the list below by the server
 val ReraKeys = listOf(
     "rera_number", "rera_completion_date", "rera_agent_aadhaar", "rera_agent_pan", "rera_agent_email",

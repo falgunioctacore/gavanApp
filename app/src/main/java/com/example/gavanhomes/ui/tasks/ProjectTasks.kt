@@ -264,12 +264,14 @@ private fun TaskList(
             } catch (e: Exception) { AppToast.show(e.message ?: "Could not attach the file") }
         }
     }
-    fun rowAction(success: String, call: () -> Unit) {
+    var pendingRemark by remember { mutableStateOf<((String) -> Unit)?>(null) }   // a site task being completed needs a remark first
+    fun rowAction(success: String, onRemark: (() -> Unit)? = null, call: () -> Unit) {
         scope.launch {
             try { withContext(Dispatchers.IO) { call() }; AppToast.show(success); onChanged(); attempt++ }
-            catch (e: Exception) { AppToast.show(e.message ?: "Could not do that") }
+            catch (e: Exception) { if (onRemark != null && needsRemark(e)) onRemark() else AppToast.show(e.message ?: "Could not do that") }
         }
     }
+    pendingRemark?.let { go -> CompletionRemarkSheet(onClose = { pendingRemark = null }) { r -> pendingRemark = null; go(r) } }
     val can = o.optJSONObject("can")
     val canEdit = can?.optBoolean("edit") == true
     val canDelete = can?.optBoolean("delete") == true
@@ -409,7 +411,9 @@ private fun TaskList(
                 val st = t.optString("status")
                 val open = st != "Completed" && st != "Cancelled"
                 fun statusId(name: String) = o.objs("statuses").firstOrNull { it.optString("name") == name }?.optInt("id") ?: 0
-                fun setStatus(name: String, done: String) = rowAction(done) { api.send("POST", "/task-center/$tid/status", JSONObject().put("status_id", statusId(name))) }
+                fun setStatus(name: String, done: String, remark: String? = null) {
+                    rowAction(done, onRemark = { pendingRemark = { r -> setStatus(name, done, r) } }) { api.send("POST", "/task-center/$tid/status", JSONObject().put("status_id", statusId(name)).apply { if (remark != null) put("remark", remark) }) }
+                }
                 MenuRow("◉", "View task details") { rowMenu = null; onOpen(tid) }
                 if (canEdit && (st == "Pending" || st == "Overdue")) MenuRow("▶", if (st == "Overdue") "Resume task" else "Start task", b.base) { rowMenu = null; setStatus("In Progress", "Task started") }
                 if (canEdit && open) MenuRow("✓", "Mark as complete", KitGood) { rowMenu = null; setStatus("Completed", "Task marked complete") }
