@@ -2,6 +2,8 @@ package com.example.gavanhomes.ui.professionals
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -20,6 +22,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -68,6 +72,8 @@ internal fun ContractorHubSection(api: ApiClient, b: Branding) {
     var proofs by remember { mutableStateOf<JSONObject?>(null) }
     var bills by remember { mutableStateOf<JSONObject?>(null) }
     var reqs by remember { mutableStateOf<JSONObject?>(null) }
+    var orders by remember { mutableStateOf<JSONObject?>(null) }
+    var q by remember { mutableStateOf("") }
     var attempt by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }
     var ask by remember { mutableStateOf<Triple<String, JSONObject, String>?>(null) }   // action · row · title
@@ -77,7 +83,7 @@ internal fun ContractorHubSection(api: ApiClient, b: Branding) {
         error = null
         try {
             withContext(Dispatchers.IO) {
-                dash = api.get("/contractor-hub/dashboard"); proofs = api.get("/contractor-hub/proofs"); bills = api.get("/contractor-hub/bills?status=submitted,approved"); reqs = api.get("/contractor-hub/requests")
+                dash = api.get("/contractor-hub/dashboard"); proofs = api.get("/contractor-hub/proofs"); bills = api.get("/contractor-hub/bills?status=submitted,approved"); reqs = api.get("/contractor-hub/requests"); orders = api.get("/contractor-hub/work-orders")
             }
         } catch (e: Exception) { if (dash == null) error = e.message ?: "Could not load" }
     }
@@ -86,15 +92,17 @@ internal fun ContractorHubSection(api: ApiClient, b: Branding) {
         catch (e: Exception) { AppToast.show(e.message ?: "Could not save") }
     }
     val t = dash?.optJSONObject("totals")
-    val labels = listOf("Today", "To verify (${proofs?.optJSONArray("data")?.length() ?: 0})", "Bills (${bills?.optJSONArray("data")?.length() ?: 0})", "Requests")
+    val labels = listOf("Today", "To verify (${proofs?.optJSONArray("data")?.length() ?: 0})", "Bills (${bills?.optJSONArray("data")?.length() ?: 0})", "Requests", "Work orders (${orders?.optJSONArray("data")?.length() ?: 0})")
     Column(Modifier.fillMaxWidth().padding(bottom = 24.dp)) {
-        Row(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             labels.forEachIndexed { i, l ->
                 Text(l, color = if (tab == i) Color.White else b.base, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 1,
-                    modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (tab == i) b.base else b.base.copy(alpha = .1f)).clickable { tab = i }.padding(horizontal = 12.dp, vertical = 8.dp))
+                    modifier = Modifier.clip(RoundedCornerShape(16.dp)).background(if (tab == i) b.base else b.base.copy(alpha = .1f)).clickable { tab = i; q = "" }.padding(horizontal = 12.dp, vertical = 8.dp))
             }
         }
         if (dash == null) { Text(error ?: "Loading…", color = KitMuted, modifier = Modifier.padding(20.dp)); return@Column }
+        if (tab == 0 || tab == 2) Box(Modifier.padding(horizontal = 16.dp)) { Input("Search", q, { q = it }) }
+        fun hit(vararg v: String?) = q.isBlank() || v.any { it?.contains(q.trim(), ignoreCase = true) == true }
         when (tab) {
             0 -> {
                 ProCard("Today on site", "${t?.optInt("contractors") ?: 0} contractors") {
@@ -108,7 +116,7 @@ internal fun ContractorHubSection(api: ApiClient, b: Branding) {
                     }
                     if ((t?.optInt("no_report") ?: 0) > 0) Text("${t?.optInt("no_report")} contractor(s) have not sent today's report.", color = KitDanger, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
-                rows(dash?.optJSONArray("data")).forEach { c ->
+                rows(dash?.optJSONArray("data")).filter { hit(it.optString("name"), it.str("trade"), it.str("projects")) }.forEach { c ->
                     ProCard(c.optString("name"), listOfNotNull(c.str("trade"), if (c.optString("supply_type") == "with_material") "With material" else "Labour only").joinToString(" · ")) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text("Labour ${c.optInt("labour_today")}/${c.optInt("labour_total")}", color = KitInk, fontSize = 13.sp, modifier = Modifier.weight(1f))
@@ -136,7 +144,7 @@ internal fun ContractorHubSection(api: ApiClient, b: Branding) {
             }
             2 -> {
                 val can = bills?.optJSONObject("can")?.optBoolean("act") == true
-                val list = rows(bills?.optJSONArray("data"))
+                val list = rows(bills?.optJSONArray("data")).filter { hit(it.optString("bill_no"), it.optString("contractor"), it.optString("status")) }
                 if (list.isEmpty()) ProCard("No bill is waiting") { Text("RA bills sent by contractors show up here.", color = KitMuted, fontSize = 13.sp) }
                 list.forEach { r ->
                     ProCard(r.optString("bill_no"), r.optString("contractor")) {
@@ -149,6 +157,12 @@ internal fun ContractorHubSection(api: ApiClient, b: Branding) {
                         }
                     }
                 }
+            }
+            4 -> {
+                val can = orders?.optJSONObject("can")?.optBoolean("act") == true
+                val list = rows(orders?.optJSONArray("data"))
+                if (list.isEmpty()) ProCard("No work orders yet") { Text("Work orders created for contractors show up here.", color = KitMuted, fontSize = 13.sp) }
+                list.forEachIndexed { i, w -> WorkOrderCard(api, b, w, can, i == 0) { attempt++ } }
             }
             else -> {
                 val can = reqs?.optJSONObject("can")?.optBoolean("act") == true
@@ -184,6 +198,80 @@ internal fun ContractorHubSection(api: ApiClient, b: Branding) {
                         else -> call("/contractor-hub/requests/$id/reply", JSONObject().put("status", action).put("reply", text.trim()))
                     }
                 }.padding(vertical = 15.dp))
+            }
+        }
+    }
+}
+
+/** One work order, collapsible like the website: contract value, measured % and the BOQ items and payment stages to edit. Saves to POST work-orders/{id}/boq. */
+@Composable
+private fun WorkOrderCard(api: ApiClient, b: Branding, w: JSONObject, can: Boolean, startOpen: Boolean, onSaved: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(startOpen) }
+    class It(var name: String, var unit: String, var qty: String, var rate: String, var done: String)
+    class St(var title: String, var pct: String)
+    fun num(d: Double) = if (d == 0.0) "" else d.toString().removeSuffix(".0")
+    val items = remember(w) { mutableStateListOf<It>().also { l -> rows(w.optJSONArray("items")).forEach { l.add(It(it.optString("name"), it.optString("unit", "nos"), num(it.optDouble("qty")), num(it.optDouble("rate")), num(it.optDouble("done_qty")).ifBlank { "0" })) } } }
+    val stages = remember(w) { mutableStateListOf<St>().also { l -> rows(w.optJSONArray("stages")).forEach { l.add(St(it.optString("title"), num(it.optDouble("percent")))) } } }
+    var ret by remember(w) { mutableStateOf(num(w.optDouble("retention_percent", 5.0))) }
+    var pen by remember(w) { mutableStateOf(num(w.optDouble("penalty_per_day", 0.0))) }
+    val total = items.sumOf { (it.qty.toDoubleOrNull() ?: 0.0) * (it.rate.toDoubleOrNull() ?: 0.0) }
+    val nq = items.sumOf { it.qty.toDoubleOrNull() ?: 0.0 }
+    val nd = items.sumOf { minOf(it.done.toDoubleOrNull() ?: 0.0, it.qty.toDoubleOrNull() ?: 0.0) }
+    val meas = if (nq > 0) Math.round(nd / nq * 100).toInt() else 0
+    val pct = stages.sumOf { it.pct.toDoubleOrNull() ?: 0.0 }
+    ProCard(w.optString("number"), listOfNotNull(w.str("contractor"), w.str("project")).joinToString(" · ")) {
+        Row(Modifier.clickable { open = !open }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill("${items.size} item" + (if (items.size == 1) "" else "s"), KitSoft, KitInk)
+            Pill("$meas% measured", b.base.copy(alpha = .12f), b.base)
+            Text(inr(total), color = KitInk, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, modifier = Modifier.weight(1f), textAlign = TextAlign.End)
+            Text(if (open) "▴" else "▾", color = KitMuted, fontSize = 16.sp)
+        }
+        Box(Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)).background(KitSoft)) { Box(Modifier.fillMaxWidth(meas.coerceIn(0, 100) / 100f).height(3.dp).background(b.base)) }
+        if (open) {
+            Text("MEASUREMENT ITEMS (BOQ)", color = KitMuted, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp)
+            items.forEachIndexed { i, it ->
+                Column(Modifier.clip(RoundedCornerShape(12.dp)).background(KitSoft).padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Input("Item", it.name, { v -> items[i] = It(v, it.unit, it.qty, it.rate, it.done) }, readOnly = !can)
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.weight(1f)) { Input("Unit", it.unit, { v -> items[i] = It(it.name, v, it.qty, it.rate, it.done) }, readOnly = !can) }
+                        Box(Modifier.weight(1f)) { Input("Qty", it.qty, { v -> items[i] = It(it.name, it.unit, v.filter { c -> c.isDigit() || c == '.' }, it.rate, it.done) }, keyboard = KeyboardType.Decimal, readOnly = !can) }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Box(Modifier.weight(1f)) { Input("Rate (₹)", it.rate, { v -> items[i] = It(it.name, it.unit, it.qty, v.filter { c -> c.isDigit() || c == '.' }, it.done) }, keyboard = KeyboardType.Decimal, readOnly = !can) }
+                        Box(Modifier.weight(1f)) { Input("Done qty", it.done, { v -> items[i] = It(it.name, it.unit, it.qty, it.rate, v.filter { c -> c.isDigit() || c == '.' }) }, keyboard = KeyboardType.Decimal, readOnly = !can) }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text("Amount " + inr((it.qty.toDoubleOrNull() ?: 0.0) * (it.rate.toDoubleOrNull() ?: 0.0)), color = KitInk, fontWeight = FontWeight.Bold, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        if (can) Text("Remove", color = KitDanger, fontWeight = FontWeight.Bold, fontSize = 12.sp, modifier = Modifier.clickable { items.removeAt(i) })
+                    }
+                }
+            }
+            if (can) Btn("+ Add item", b.base) { items.add(It("", "nos", "", "", "0")) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("PAYMENT STAGES", color = KitMuted, fontWeight = FontWeight.ExtraBold, fontSize = 11.sp, modifier = Modifier.weight(1f))
+                Pill("${Math.round(pct * 10) / 10.0}% of contract", (if (Math.abs(pct - 100) < .01) KitGood else if (pct > 100) KitDanger else Amber).copy(alpha = .14f), if (Math.abs(pct - 100) < .01) KitGood else if (pct > 100) KitDanger else Amber)
+            }
+            stages.forEachIndexed { i, st ->
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(2f)) { Input("Stage", st.title, { v -> stages[i] = St(v, st.pct) }, readOnly = !can) }
+                    Box(Modifier.weight(1f)) { Input("%", st.pct, { v -> stages[i] = St(st.title, v.filter { c -> c.isDigit() || c == '.' }) }, keyboard = KeyboardType.Decimal, readOnly = !can) }
+                    if (can) Text("✕", color = KitDanger, fontSize = 16.sp, modifier = Modifier.clickable { stages.removeAt(i) }.padding(4.dp))
+                }
+            }
+            if (can) Btn("+ Add stage", b.base) { stages.add(St("", "")) }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Box(Modifier.weight(1f)) { Input("Retention %", ret, { ret = it.filter { c -> c.isDigit() || c == '.' } }, keyboard = KeyboardType.Decimal, readOnly = !can) }
+                Box(Modifier.weight(1f)) { Input("Penalty / day late (₹)", pen, { pen = it.filter { c -> c.isDigit() || c == '.' } }, keyboard = KeyboardType.Decimal, readOnly = !can) }
+            }
+            if (can) Btn("Save work order", b.base) {
+                val ji = JSONArray(); items.forEach { ji.put(JSONObject().put("name", it.name).put("unit", it.unit.ifBlank { "nos" }).put("qty", it.qty.toDoubleOrNull() ?: 0.0).put("rate", it.rate.toDoubleOrNull() ?: 0.0).put("done_qty", it.done.toDoubleOrNull() ?: 0.0)) }
+                val js = JSONArray(); stages.forEach { js.put(JSONObject().put("title", it.title).put("percent", it.pct.toDoubleOrNull() ?: 0.0)) }
+                if (items.any { it.name.isBlank() } || stages.any { it.title.isBlank() }) { AppToast.show("Give every item and stage a name."); return@Btn }
+                scope.launch {
+                    try { val r = withContext(Dispatchers.IO) { api.send("POST", "/contractor-hub/work-orders/${w.optInt("id")}/boq", JSONObject().put("items", ji).put("stages", js).put("retention_percent", ret.toDoubleOrNull() ?: 0.0).put("penalty_per_day", pen.toDoubleOrNull() ?: 0.0)) }; AppToast.show(r.optString("message", "Saved")); onSaved() }
+                    catch (e: Exception) { AppToast.show(e.message ?: "Could not save") }
+                }
             }
         }
     }
