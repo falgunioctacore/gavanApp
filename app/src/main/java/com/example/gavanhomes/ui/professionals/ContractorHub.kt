@@ -85,7 +85,7 @@ internal fun ContractorHubSection(api: ApiClient, b: Branding) {
             withContext(Dispatchers.IO) {
                 dash = api.get("/contractor-hub/dashboard"); proofs = api.get("/contractor-hub/proofs"); bills = api.get("/contractor-hub/bills?status=submitted,approved"); reqs = api.get("/contractor-hub/requests"); orders = api.get("/contractor-hub/work-orders")
             }
-        } catch (e: Exception) { if (dash == null) error = e.message ?: "Could not load" }
+        } catch (e: Exception) { if (dash == null) error = e.message ?: "Could not load" else AppToast.show(e.message ?: "Could not load everything") }
     }
     fun call(path: String, body: JSONObject) = scope.launch {
         try { val r = withContext(Dispatchers.IO) { api.send("POST", path, body) }; AppToast.show(r.optString("message", "Done")); ask = null; text = ""; text2 = ""; attempt++ }

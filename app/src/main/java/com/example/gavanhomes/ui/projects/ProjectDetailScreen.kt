@@ -398,6 +398,8 @@ fun ProjectDetailScreen(api: ApiClient, b: Branding, uuid: String, onBack: () ->
 
     bidStack.lastOrNull()?.let { (kind, bid) ->
         fun pop() { if (bidStack.isNotEmpty()) bidStack.removeAt(bidStack.lastIndex) }
+        // Back returns to the list; a form or a page with its own Back rule still answers first
+        androidx.activity.compose.BackHandler(onBack = ::pop)
         Box(Modifier.fillMaxSize().background(KitPage).pointerInput(Unit) { detectTapGestures { } }) {
             if (kind == "detail") androidx.compose.runtime.key(bidStack.size, bid) {
                 com.example.gavanhomes.ui.bids.BidDetailScreen(api, b, bid, bidsVersion, onBack = ::pop, onEdit = { bidStack.add("form" to it) }, onChanged = { bidsVersion++ })
@@ -407,6 +409,7 @@ fun ProjectDetailScreen(api: ApiClient, b: Branding, uuid: String, onBack: () ->
 
     inventoryStack.lastOrNull()?.let { (kind, iid) ->
         fun pop() { if (inventoryStack.isNotEmpty()) inventoryStack.removeAt(inventoryStack.lastIndex) }
+        androidx.activity.compose.BackHandler(onBack = ::pop)
         Box(Modifier.fillMaxSize().background(KitPage).pointerInput(Unit) { detectTapGestures { } }) {
             androidx.compose.runtime.key(inventoryStack.size, iid) {
                 when (kind) {
@@ -444,6 +447,7 @@ fun ProjectDetailScreen(api: ApiClient, b: Branding, uuid: String, onBack: () ->
 
     genStack.lastOrNull()?.let { (_, gid) ->
         fun pop() { if (genStack.isNotEmpty()) genStack.removeAt(genStack.lastIndex) }
+        androidx.activity.compose.BackHandler(onBack = ::pop)
         Box(Modifier.fillMaxSize().background(KitPage).pointerInput(Unit) { detectTapGestures { } }) {
             androidx.compose.runtime.key(genStack.size, gid) {
                 com.example.gavanhomes.ui.general.ContractorDetailScreen(api, b, uuid, gid, genVersion, onBack = ::pop, onChanged = { genVersion++ }, onOpenWorker = { attStack.add("worker" to it) })
@@ -453,6 +457,7 @@ fun ProjectDetailScreen(api: ApiClient, b: Branding, uuid: String, onBack: () ->
 
     accStack.lastOrNull()?.let { (kind, xid) ->
         fun pop() { if (accStack.isNotEmpty()) accStack.removeAt(accStack.lastIndex) }
+        androidx.activity.compose.BackHandler(onBack = ::pop)
         Box(Modifier.fillMaxSize().background(KitPage).pointerInput(Unit) { detectTapGestures { } }) {
             androidx.compose.runtime.key(accStack.size, xid) {
                 val saved = { accVersion++; pop() }
@@ -469,6 +474,7 @@ fun ProjectDetailScreen(api: ApiClient, b: Branding, uuid: String, onBack: () ->
 
     assetStack.lastOrNull()?.let { (kind, aid) ->
         fun pop() { if (assetStack.isNotEmpty()) assetStack.removeAt(assetStack.lastIndex) }
+        androidx.activity.compose.BackHandler(onBack = ::pop)
         Box(Modifier.fillMaxSize().background(KitPage).pointerInput(Unit) { detectTapGestures { } }) {
             androidx.compose.runtime.key(assetStack.size, aid) {
                 val saved = { assetVersion++; pop() }
@@ -485,6 +491,7 @@ fun ProjectDetailScreen(api: ApiClient, b: Branding, uuid: String, onBack: () ->
 
     attStack.lastOrNull()?.let { (kind, wid) ->
         fun pop() { if (attStack.isNotEmpty()) attStack.removeAt(attStack.lastIndex) }
+        androidx.activity.compose.BackHandler(onBack = ::pop)
         Box(Modifier.fillMaxSize().background(KitPage).pointerInput(Unit) { detectTapGestures { } }) {
             androidx.compose.runtime.key(attStack.size, wid) {
                 if (kind == "worker") com.example.gavanhomes.ui.attendance.WorkerDetailScreen(api, b, uuid, wid, attVersion, onBack = ::pop, onEdit = { attStack.add("edit-worker" to it) }, onChanged = { attVersion++ })
@@ -493,8 +500,44 @@ fun ProjectDetailScreen(api: ApiClient, b: Branding, uuid: String, onBack: () ->
         }
     }
 
+    procStack.lastOrNull()?.let { (kind, pid) ->
+        fun pop() { if (procStack.isNotEmpty()) procStack.removeAt(procStack.lastIndex) }
+        androidx.activity.compose.BackHandler(onBack = ::pop)
+        Box(Modifier.fillMaxSize().background(KitPage).pointerInput(Unit) { detectTapGestures { } }) {
+            androidx.compose.runtime.key(procStack.size, pid) {
+                when (kind) {
+                    "indent" -> com.example.gavanhomes.ui.procurement.IndentDetailScreen(api, b, pid, procVersion, onBack = ::pop, onChanged = { procVersion++ }, onOpenPo = { procStack.add("po" to it) })
+                    "po" -> com.example.gavanhomes.ui.procurement.PoDetailScreen(api, b, pid, procVersion, onBack = ::pop, onChanged = { procVersion++ }, onReceive = { procStack.add("new-receive" to it) }, onOpenIndent = { procStack.add("indent" to it) }, onEdit = { procStack.add("edit-po" to it) }, onOpenGrn = { procStack.add("grn" to it) }, onOpenDelivery = { procStack.add("delivery" to it) })
+                    "grn" -> com.example.gavanhomes.ui.inventory.GrnDetailScreen(api, b, pid, procVersion, onBack = ::pop, onOpenPo = { procStack.add("po" to it) }, onOpenGrn = { procStack.add("grn" to it) })
+                    "delivery" -> com.example.gavanhomes.ui.procurement.DeliveryDetailScreen(api, b, pid, procVersion, onBack = ::pop, onChanged = { procVersion++ }, onOpenPo = { procStack.add("po" to it) })
+                    "supplier" -> com.example.gavanhomes.ui.procurement.SupplierDetailScreen(api, b, pid, procVersion, onBack = ::pop, onEdit = { procStack.add("edit-supplier" to it) }, onChanged = { procVersion++ }, onOpenPo = { procStack.add("po" to it) })
+                    "new-indent" -> com.example.gavanhomes.ui.procurement.IndentFormScreen(api, b, uuid, onBack = ::pop, onSaved = { procVersion++; pop() })
+                    "new-po" -> com.example.gavanhomes.ui.procurement.PoFormScreen(api, b, uuid, onBack = ::pop, onSaved = { procVersion++; pop() })
+                    "edit-po" -> com.example.gavanhomes.ui.procurement.PoFormScreen(api, b, uuid, onBack = ::pop, onSaved = { procVersion++; pop() }, editId = pid)
+                    "new-receive" -> com.example.gavanhomes.ui.procurement.ReceiveFormScreen(api, b, uuid, pid, onBack = ::pop, onSaved = { procVersion++; inventoryVersion++; pop() })
+                    else -> com.example.gavanhomes.ui.procurement.SupplierFormScreen(api, b, uuid, pid.takeIf { kind == "edit-supplier" && it > 0 }, onBack = ::pop, onSaved = { procVersion++; pop() })
+                }
+            }
+        }
+    }
+
+    leadStack.lastOrNull()?.let { (kind, lid) ->
+        fun pop() { if (leadStack.isNotEmpty()) leadStack.removeAt(leadStack.lastIndex) }
+        androidx.activity.compose.BackHandler(onBack = ::pop)
+        Box(Modifier.fillMaxSize().background(KitPage).pointerInput(Unit) { detectTapGestures { } }) {
+            if (kind.startsWith("detail")) androidx.compose.runtime.key(leadStack.size, lid) {
+                com.example.gavanhomes.ui.leads.LeadDetailScreen(
+                    api, b, lid, leadsVersion, initialTab = when (kind.substringAfter(':', "")) { "followups" -> 1; "tasks" -> 2; "activity" -> 3; else -> 0 }, onBack = ::pop, onEdit = { leadStack.add("form" to it) },
+                    onOpenTask = { taskStack.add("detail" to it) }, onChanged = { leadsVersion++ }, onBook = { custStack.add("new-booking" to it) },
+                )
+            } else com.example.gavanhomes.ui.leads.LeadFormScreen(api, b, uuid, lid.takeIf { it > 0 }, onBack = ::pop, onSaved = { leadsVersion++; pop() })
+        }
+    }
+
+    // after the leads: "Convert to Booking" on a lead opens the booking form over the lead
     custStack.lastOrNull()?.let { (kind, cid) ->
         fun pop() { if (custStack.isNotEmpty()) custStack.removeAt(custStack.lastIndex) }
+        androidx.activity.compose.BackHandler(onBack = ::pop)
         Box(Modifier.fillMaxSize().background(KitPage).pointerInput(Unit) { detectTapGestures { } }) {
             androidx.compose.runtime.key(custStack.size, cid) {
                 val open = { k: String, i: Int -> custStack.add(k to i); Unit }
@@ -517,40 +560,9 @@ fun ProjectDetailScreen(api: ApiClient, b: Branding, uuid: String, onBack: () ->
         }
     }
 
-    procStack.lastOrNull()?.let { (kind, pid) ->
-        fun pop() { if (procStack.isNotEmpty()) procStack.removeAt(procStack.lastIndex) }
-        Box(Modifier.fillMaxSize().background(KitPage).pointerInput(Unit) { detectTapGestures { } }) {
-            androidx.compose.runtime.key(procStack.size, pid) {
-                when (kind) {
-                    "indent" -> com.example.gavanhomes.ui.procurement.IndentDetailScreen(api, b, pid, procVersion, onBack = ::pop, onChanged = { procVersion++ }, onOpenPo = { procStack.add("po" to it) })
-                    "po" -> com.example.gavanhomes.ui.procurement.PoDetailScreen(api, b, pid, procVersion, onBack = ::pop, onChanged = { procVersion++ }, onReceive = { procStack.add("new-receive" to it) }, onOpenIndent = { procStack.add("indent" to it) }, onEdit = { procStack.add("edit-po" to it) }, onOpenGrn = { procStack.add("grn" to it) }, onOpenDelivery = { procStack.add("delivery" to it) })
-                    "grn" -> com.example.gavanhomes.ui.inventory.GrnDetailScreen(api, b, pid, procVersion, onBack = ::pop, onOpenPo = { procStack.add("po" to it) }, onOpenGrn = { procStack.add("grn" to it) })
-                    "delivery" -> com.example.gavanhomes.ui.procurement.DeliveryDetailScreen(api, b, pid, procVersion, onBack = ::pop, onChanged = { procVersion++ }, onOpenPo = { procStack.add("po" to it) })
-                    "supplier" -> com.example.gavanhomes.ui.procurement.SupplierDetailScreen(api, b, pid, procVersion, onBack = ::pop, onEdit = { procStack.add("edit-supplier" to it) }, onChanged = { procVersion++ }, onOpenPo = { procStack.add("po" to it) })
-                    "new-indent" -> com.example.gavanhomes.ui.procurement.IndentFormScreen(api, b, uuid, onBack = ::pop, onSaved = { procVersion++; pop() })
-                    "new-po" -> com.example.gavanhomes.ui.procurement.PoFormScreen(api, b, uuid, onBack = ::pop, onSaved = { procVersion++; pop() })
-                    "edit-po" -> com.example.gavanhomes.ui.procurement.PoFormScreen(api, b, uuid, onBack = ::pop, onSaved = { procVersion++; pop() }, editId = pid)
-                    "new-receive" -> com.example.gavanhomes.ui.procurement.ReceiveFormScreen(api, b, uuid, pid, onBack = ::pop, onSaved = { procVersion++; inventoryVersion++; pop() })
-                    else -> com.example.gavanhomes.ui.procurement.SupplierFormScreen(api, b, uuid, pid.takeIf { kind == "edit-supplier" && it > 0 }, onBack = ::pop, onSaved = { procVersion++; pop() })
-                }
-            }
-        }
-    }
-
-    leadStack.lastOrNull()?.let { (kind, lid) ->
-        fun pop() { if (leadStack.isNotEmpty()) leadStack.removeAt(leadStack.lastIndex) }
-        Box(Modifier.fillMaxSize().background(KitPage).pointerInput(Unit) { detectTapGestures { } }) {
-            if (kind.startsWith("detail")) androidx.compose.runtime.key(leadStack.size, lid) {
-                com.example.gavanhomes.ui.leads.LeadDetailScreen(
-                    api, b, lid, leadsVersion, initialTab = when (kind.substringAfter(':', "")) { "followups" -> 1; "tasks" -> 2; "activity" -> 3; else -> 0 }, onBack = ::pop, onEdit = { leadStack.add("form" to it) },
-                    onOpenTask = { taskStack.add("detail" to it) }, onChanged = { leadsVersion++ }, onBook = { custStack.add("new-booking" to it) },
-                )
-            } else com.example.gavanhomes.ui.leads.LeadFormScreen(api, b, uuid, lid.takeIf { it > 0 }, onBack = ::pop, onSaved = { leadsVersion++; pop() })
-        }
-    }
-
     taskStack.lastOrNull()?.let { (kind, tid) ->
         fun pop() { if (taskStack.isNotEmpty()) taskStack.removeAt(taskStack.lastIndex) }
+        androidx.activity.compose.BackHandler(onBack = ::pop)
         Box(Modifier.fillMaxSize().background(KitPage).pointerInput(Unit) { detectTapGestures { } }) {
             if (kind.startsWith("detail")) androidx.compose.runtime.key(taskStack.size, tid) {
                 TaskDetailScreen(
@@ -563,6 +575,7 @@ fun ProjectDetailScreen(api: ApiClient, b: Branding, uuid: String, onBack: () ->
 
     targetStack.lastOrNull()?.let { (kind, tid) ->
         fun pop() { if (targetStack.isNotEmpty()) targetStack.removeAt(targetStack.lastIndex) }
+        androidx.activity.compose.BackHandler(onBack = ::pop)
         Box(Modifier.fillMaxSize().background(KitPage).pointerInput(Unit) { detectTapGestures { } }) {
             if (kind.startsWith("detail")) androidx.compose.runtime.key(targetStack.size, tid) {
                 com.example.gavanhomes.ui.targets.TargetDetailScreen(

@@ -264,6 +264,7 @@ fun HrScreen(
         data[i]?.let { d -> if (Secs[i].slug != null || i == SUPPLIERS || i == LEAVE) d.optJSONArray("data")?.length() else null }
     }
 
+    androidx.activity.compose.BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }   // Back closes the open menu first
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {
@@ -741,8 +742,8 @@ private fun LazyListScope.suppliers(d: JSONObject, b: Branding, onOpen: (JSONObj
             Column(Modifier.weight(1f).padding(horizontal = 12.dp)) {
                 Text(s.str("name") ?: s.str("company_name") ?: "Supplier", fontWeight = FontWeight.ExtraBold, color = KitInk, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(listOfNotNull(s.str("company_name"), s.str("city")).joinToString(" · "), color = KitMuted, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                s.str("business_type")?.let { Spacer(Modifier.height(6.dp)); Pill(it.headline(), b.base.copy(alpha = .16f), b.accentText) }   // under the name, so a long type never hides it
             }
-            s.str("business_type")?.let { Pill(it.headline(), b.base.copy(alpha = .16f), b.accentText) }
         }
     }
 }

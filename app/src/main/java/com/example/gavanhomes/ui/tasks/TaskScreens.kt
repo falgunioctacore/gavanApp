@@ -588,7 +588,7 @@ fun TaskFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack: 
     var challanDate by remember { mutableStateOf("") }
     var progress by remember { mutableFloatStateOf(0f) }
     var overdueReason by remember { mutableStateOf("") }
-    var people by remember { mutableStateOf<Set<Int>>(emptySet()) }                              // employees / supervisors (users)
+    var people by remember { mutableStateOf<Set<Int>>(emptySet()) }                              // employees (users)
     var otherPeople by remember { mutableStateOf<Map<String, Set<Int>>>(emptyMap()) }            // contractor · supplier · professional → ids
     var assignNames by remember { mutableStateOf<Map<String, String>>(emptyMap()) }              // "type:id" → name, for showing who is picked
     var assignTab by remember { mutableStateOf("employee") }                                     // the assignee type tab, like the website's
@@ -942,7 +942,7 @@ fun TaskFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack: 
             }
         }
 
-        // people: pick a type (employee / supervisor / contractor / supplier / professional) and tick as many as needed — like the website's assignee tabs
+        // people: pick a type (employee / contractor / supplier / professional) and tick as many as needed — like the website's assignee tabs
         if (peopleSheet) {
             var lists by remember { mutableStateOf<Map<String, List<JSONObject>>>(emptyMap()) }
             var listing by remember { mutableStateOf(false) }
@@ -954,7 +954,7 @@ fun TaskFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack: 
                     lists = lists + (assignTab to rows); listing = false
                 }
             }
-            val kind = if (assignTab == "employee" || assignTab == "supervisor") "user" else assignTab
+            val kind = if (assignTab == "employee") "user" else assignTab
             ModalBottomSheet(onDismissRequest = { peopleSheet = false }, containerColor = com.example.gavanhomes.ui.common.KitCard, sheetState = androidx.compose.material3.rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
                 Column(Modifier.navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -963,13 +963,12 @@ fun TaskFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, onBack: 
                     }
                     var query by remember { mutableStateOf("") }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf("employee" to "Employee", "supervisor" to "Supervisor", "contractor" to "Contractor", "supplier" to "Supplier", "professional" to "Professional").forEach { (key, label) ->
-                            val count = if (key == "employee" || key == "supervisor") people.size else otherPeople[key]?.size ?: 0
-                            Pick(if (count > 0 && key != "supervisor") "$label · $count" else label, assignTab == key, b.base) { assignTab = key }
+                        listOf("employee" to "Employee", "contractor" to "Contractor", "supplier" to "Supplier", "professional" to "Professional").forEach { (key, label) ->
+                            val count = if (key == "employee") people.size else otherPeople[key]?.size ?: 0
+                            Pick(if (count > 0) "$label · $count" else label, assignTab == key, b.base) { assignTab = key }
                         }
                     }
                     Input("Search by name", query, { query = it })
-                    if (assignTab == "supervisor") Text("Supervisors are team members too — what you tick here is the same list as Employee.", color = KitMuted, fontSize = 12.sp)
                     Column(Modifier.height(380.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         val everyone = lists[assignTab].orEmpty().filter { query.isBlank() || it.optString("name").contains(query.trim(), ignoreCase = true) }
                         if (listing) Box(Modifier.fillMaxWidth().padding(20.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator() }

@@ -175,7 +175,7 @@ private fun ChatRow(c: JSONObject, b: Branding, onClick: () -> Unit) {
                 Text(preview.ifBlank { "No messages yet" }, color = if (unread > 0) KitInk else KitMuted, fontWeight = if (unread > 0) FontWeight.SemiBold else FontWeight.Normal, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             Column(horizontalAlignment = Alignment.End) {
-                Text(c.optString("time"), color = if (unread > 0) b.base else KitMuted, fontSize = 11.sp)
+                Text(c.str("time") ?: "", color = if (unread > 0) b.base else KitMuted, fontSize = 11.sp)
                 if (unread > 0) Box(Modifier.padding(top = 4.dp).size(22.dp).clip(CircleShape).background(b.base), contentAlignment = Alignment.Center) {
                     Text(if (unread > 99) "99+" else unread.toString(), color = Color.White, fontSize = 10.sp, fontWeight = FontWeight.ExtraBold)
                 }

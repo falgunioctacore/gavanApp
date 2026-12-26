@@ -283,6 +283,7 @@ private fun registrationProof(r: JSONObject): String? = listOfNotNull(
 private fun PartnerPage(api: ApiClient, b: Branding, id: Int, projectUuid: String?, onBack: () -> Unit, onChanged: () -> Unit) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    androidx.activity.compose.BackHandler(onBack = onBack)   // Back returns to the partner list
     var d by remember { mutableStateOf<JSONObject?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     var error by remember { mutableStateOf<String?>(null) }

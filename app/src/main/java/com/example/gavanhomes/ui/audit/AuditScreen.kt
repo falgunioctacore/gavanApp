@@ -174,6 +174,7 @@ fun AuditScreen(api: ApiClient, b: Branding, section: Int, onSection: (Int) -> U
 
     fun choices(key: String): List<JSONObject> = options?.objects(key).orEmpty()
 
+    androidx.activity.compose.BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }   // Back closes the open menu first
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {

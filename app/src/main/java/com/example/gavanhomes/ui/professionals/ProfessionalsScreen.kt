@@ -196,6 +196,7 @@ fun ProfessionalsScreen(
         3 to (reviews?.optJSONArray("data")?.length() ?: dash?.optJSONObject("stats")?.optInt("submitted")),
     )
 
+    androidx.activity.compose.BackHandler(enabled = drawer.isOpen) { scope.launch { drawer.close() } }   // Back closes the open menu first
     ModalNavigationDrawer(
         drawerState = drawer,
         drawerContent = {

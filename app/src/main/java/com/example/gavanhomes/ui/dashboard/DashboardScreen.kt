@@ -228,8 +228,8 @@ private fun Content(
                                 )
                             }
                         }
-                        if (units != null && units.optInt("total") > 0) Ring(units.optInt("sold_rate"))
-                        else if (taskStats != null) Ring(taskStats.optInt("completion"))
+                        if (units != null && units.optInt("total") > 0) Ring(units.optInt("sold_rate"), "sold / booked")
+                        else if (taskStats != null) Ring(taskStats.optInt("completion"), "tasks done")
                     }
 
                     Spacer(Modifier.height(16.dp))
@@ -590,7 +590,7 @@ private fun HeroChip(text: String, bg: Color = Color.White.copy(alpha = .2f)) {
 }
 
 @Composable
-private fun Ring(percent: Int) {
+private fun Ring(percent: Int, label: String) {
     Box(
         Modifier.size(84.dp).drawBehind {
             val stroke = 9.dp.toPx()
@@ -603,7 +603,7 @@ private fun Ring(percent: Int) {
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Text("$percent%", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 17.sp)
-            Text("tasks done", color = Color.White.copy(alpha = .8f), fontSize = 9.sp)
+            Text(label, color = Color.White.copy(alpha = .8f), fontSize = 9.sp, maxLines = 1)
         }
     }
 }

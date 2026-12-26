@@ -47,9 +47,9 @@ fun parseSchema(j: JSONObject): HrSchema = HrSchema(
 /** The schemas the lists already fetched, so a form opens without asking the server again. */
 object HrSchemas { val cache = mutableMapOf<String, HrSchema>() }
 
-/** The line a record is known by in lists: its title column, else the first sub-line, else its reference. */
+/** The line a record is known by in lists: its title column, else the first sub-line that is not a date, else its reference. */
 fun HrSchema.titleOf(row: JSONObject): String =
-    row.str(title) ?: sub.firstNotNullOfOrNull { row.str(it) } ?: row.str("reference") ?: singular
+    row.str(title) ?: sub.filterNot { it.endsWith("_date") || it.endsWith("_day") }.firstNotNullOfOrNull { row.str(it) } ?: row.str("reference") ?: singular
 
 fun HrSchema.subOf(row: JSONObject): String =
     sub.mapNotNull { key -> row.str(key)?.let { v -> field(key)?.let { display(it, v) } ?: if (key.endsWith("_date") || key.endsWith("_day")) prettyDate(v) ?: v else v.headlineIfCode() } }.joinToString(" · ")

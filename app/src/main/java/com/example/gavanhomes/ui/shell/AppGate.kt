@@ -352,7 +352,7 @@ private fun Home(api: ApiClient, ready: Gate.Ready, branding: Branding, store: S
             screen == "web" -> { opening = false; screen = returnTo }
             screen == "projectForm" || screen == "projectDetail" -> screen = "projects"
             screen == "userForm" || screen == "userDetail" -> screen = "users"
-            screen == "professionalForm" || screen == "professionalDetail" || screen == "reviewDetail" -> screen = "professionals"
+            screen == "professionalForm" || screen == "professionalDetail" || screen == "reviewDetail" || screen == "proRequestNew" -> screen = "professionals"
             screen == "hrForm" || screen == "hrRecord" -> screen = "hr"
             screen == "appSettings" -> screen = "account"
             screen == "notifications" -> screen = notifFrom
@@ -375,11 +375,11 @@ private fun Home(api: ApiClient, ready: Gate.Ready, branding: Branding, store: S
     val base = when (screen) {
         "projectDetail", "projectForm" -> "projects"
         "userDetail", "userForm" -> "users"
-        "professionalDetail", "professionalForm", "reviewDetail" -> "professionals"
+        "professionalDetail", "professionalForm", "reviewDetail", "proRequestNew" -> "professionals"
         "hrRecord", "hrForm" -> "hr"
         "appSettings" -> "account"
-        "chat" -> when (chatFrom) { "projectDetail", "projectForm" -> "projects"; "userDetail", "userForm" -> "users"; "professionalDetail", "professionalForm", "reviewDetail" -> "professionals"; "hrRecord", "hrForm" -> "hr"; "appSettings" -> "account"; "notifications", "chat" -> "dashboard"; else -> chatFrom }
-        "notifications" -> when (notifFrom) { "projectDetail", "projectForm" -> "projects"; "userDetail", "userForm" -> "users"; "professionalDetail", "professionalForm", "reviewDetail" -> "professionals"; "hrRecord", "hrForm" -> "hr"; "appSettings" -> "account"; "notifications" -> "dashboard"; else -> notifFrom }
+        "chat" -> when (chatFrom) { "projectDetail", "projectForm" -> "projects"; "userDetail", "userForm" -> "users"; "professionalDetail", "professionalForm", "reviewDetail", "proRequestNew" -> "professionals"; "hrRecord", "hrForm" -> "hr"; "appSettings" -> "account"; "notifications", "chat" -> "dashboard"; else -> chatFrom }
+        "notifications" -> when (notifFrom) { "projectDetail", "projectForm" -> "projects"; "userDetail", "userForm" -> "users"; "professionalDetail", "professionalForm", "reviewDetail", "proRequestNew" -> "professionals"; "hrRecord", "hrForm" -> "hr"; "appSettings" -> "account"; "notifications" -> "dashboard"; else -> notifFrom }
         else -> screen
     }
 
@@ -538,7 +538,7 @@ private fun Home(api: ApiClient, ready: Gate.Ready, branding: Branding, store: S
                     }
                 } }
             }
-            if (screen != "projectForm" && screen != "userForm" && screen != "professionalForm" && screen != "hrForm" && screen != "appSettings" && screen != "chat" && !com.example.gavanhomes.ui.common.Chrome.hideBar) {   // the forms have their own Save bar
+            if (screen != "projectForm" && screen != "userForm" && screen != "professionalForm" && screen != "proRequestNew" && screen != "hrForm" && screen != "appSettings" && screen != "chat" && !com.example.gavanhomes.ui.common.Chrome.hideBar) {   // the forms have their own Save bar
                 if (appearance) AppearanceSheet(branding, onClose = { appearance = false }) { m -> com.example.gavanhomes.ui.common.AppTheme.mode = m; store.theme = m; appearance = false }
                 EstateNavBar(places, placeOf(base), branding) { key ->
                     when (key) {

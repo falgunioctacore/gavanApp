@@ -241,12 +241,17 @@ fun HodScreen(api: ApiClient, b: Branding, section: Int, onSection: (Int) -> Uni
 
     // Channel partners: the central CP list — a partner registers once and works across all projects
     if (section == CPS) {
-        Column(Modifier.fillMaxSize().background(KitPage)) {
-            com.example.gavanhomes.ui.common.ModulePages("Sales", Secs.map { it.label }, section) { onSection(it) }
-            Column(Modifier.weight(1f).verticalScroll(androidx.compose.foundation.rememberScrollState())) {
+        val slot = remember { androidx.compose.runtime.mutableStateListOf<com.example.gavanhomes.ui.common.PageSpec>() }
+        Box(Modifier.fillMaxSize().background(KitPage)) {
+            // only the Sales pages go to the page menu; the partner screen keeps its own tabs
+            androidx.compose.runtime.CompositionLocalProvider(com.example.gavanhomes.ui.common.LocalPages provides slot) {
+                com.example.gavanhomes.ui.common.ModulePages("Sales", Secs.map { it.label }, section) { onSection(it) }
+            }
+            Column(Modifier.fillMaxSize().verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(bottom = 80.dp)) {
                 HeroBar(b, "Channel partners", onBack)
                 com.example.gavanhomes.ui.cp.ChannelPartnerScreen(api, b, null)
             }
+            PageDrawer(b, slot.lastOrNull())
         }
         return
     }
