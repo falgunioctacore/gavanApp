@@ -116,7 +116,7 @@ fun CustomerFilesCards(api: ApiClient, uuid: String, id: Int, x: JSONObject, rel
             Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(r.optString("number"), fontWeight = FontWeight.SemiBold, color = KitInk, fontSize = 14.sp)
-                    Text(listOfNotNull(r.str("date"), "₹" + String.format(java.util.Locale.US, "%,.0f", r.optDouble("amount", 0.0)), r.str("emailed")?.let { "e-mailed $it" }).joinToString(" · "), color = KitMuted, fontSize = 12.sp)
+                    Text(listOfNotNull(r.str("date"), "₹" + com.example.gavanhomes.ui.common.indian(r.optDouble("amount", 0.0)), r.str("emailed")?.let { "e-mailed $it" }).joinToString(" · "), color = KitMuted, fontSize = 12.sp)
                 }
                 Text("⤓", color = KitGood, fontWeight = FontWeight.Bold, fontSize = 18.sp, modifier = Modifier.clickable { save("$base/receipts/${r.optInt("id")}/download", "${r.optString("number")}.pdf") }.padding(8.dp))
                 if (can.optBoolean("edit_customer")) Text("✉", color = KitInk, fontSize = 18.sp, modifier = Modifier.clickable { run("Receipt e-mailed", { api.send("POST", "$base/receipts/${r.optInt("id")}/send-email", JSONObject()) }) }.padding(8.dp))
@@ -127,7 +127,7 @@ fun CustomerFilesCards(api: ApiClient, uuid: String, id: Int, x: JSONObject, rel
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 open.forEach { p ->
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text(listOfNotNull("₹" + String.format(java.util.Locale.US, "%,.0f", p.optDouble("amount", 0.0)), p.str("date"), p.str("method")).joinToString(" · "), color = KitInk, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                        Text(listOfNotNull("₹" + com.example.gavanhomes.ui.common.indian(p.optDouble("amount", 0.0)), p.str("date"), p.str("method")).joinToString(" · "), color = KitInk, fontSize = 13.sp, modifier = Modifier.weight(1f))
                         SmallAction("Generate", KitGood) { run("Receipt generated", { api.send("POST", "$base/receipts/generate", JSONObject().put("payment_id", p.optInt("id"))) }) }
                     }
                 }

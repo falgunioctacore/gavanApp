@@ -356,7 +356,7 @@ fun BookingFormScreen(api: ApiClient, b: Branding, uuid: String, id: Int?, lead:
                 }
                 Card("Property & rate", "Choosing the unit fills these in") {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Box(Modifier.weight(1f)) { T("unit_type", "Type") }; Box(Modifier.weight(1f)) { T("tower_wing", "Wing / tower") } }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Box(Modifier.weight(1f)) { T("flat_no", "Flat no.") }; Box(Modifier.weight(1f)) { T("floor", "Floor") } }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Box(Modifier.weight(1f)) { T("flat_no", if (f["unit_type"].orEmpty().contains("plot", ignoreCase = true)) "Plot no." else "Flat / unit no.") }; Box(Modifier.weight(1f)) { T("floor", "Floor") } }
                     T("facing", "Facing")
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Box(Modifier.weight(1f)) { Am("carpet_area", "Carpet area") { recalc() } }; Box(Modifier.weight(1f)) { Am("balcony_area", "Balcony area") {} } }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { Box(Modifier.weight(1f)) { Am("utility_area", "Utility area") {} }; Box(Modifier.weight(1f)) { Am("total_carpet_area", "Total carpet") {} } }

@@ -82,7 +82,7 @@ private fun initialsOf(name: String) = name.trim().split(Regex("\\s+")).take(2).
 private fun lakh(v: Double): String = when {
     v >= 10_000_000 -> String.format(java.util.Locale.US, "₹%.2f Cr", v / 10_000_000)
     v >= 100_000 -> String.format(java.util.Locale.US, "₹%.2f L", v / 100_000)
-    else -> "₹" + String.format(java.util.Locale.US, "%,.0f", v)
+    else -> "₹" + com.example.gavanhomes.ui.common.indian(v)
 }
 
 // ───────────────────────────── the customer list: one card per customer, by journey step ─────────────────────────────

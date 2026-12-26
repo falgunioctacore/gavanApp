@@ -58,7 +58,7 @@ import org.json.JSONObject
 import java.time.LocalDate
 
 private val Card = RoundedCornerShape(20.dp)
-private fun rupees(v: Double) = "₹" + "%,.0f".format(v)
+private fun rupees(v: Double) = "₹" + com.example.gavanhomes.ui.common.indian(v)
 
 @Composable
 private fun CardBox(onClick: (() -> Unit)? = null, content: @Composable ColumnScope.() -> Unit) {
@@ -388,10 +388,10 @@ private fun LoanSheet(loan: JSONObject?, customers: List<JSONObject>, onDismiss:
 
     SheetBox(if (loan == null) "New bank loan" else "Edit loan", onDismiss) {
         PickerField("Customer", customers.firstOrNull { it.optInt("id") == customer }?.str("name") ?: loan?.str("customer")) { picking = true }
-        Input("Bank", bank, { bank = it })
+        Input("Bank *", bank, { bank = it })
         Input("Branch", branch, { branch = it })
         Input("IFSC", ifsc, { ifsc = it })
-        Input("Loan amount", amount, { amount = it }, keyboard = KeyboardType.Decimal)
+        Input("Loan amount *", amount, { amount = it }, keyboard = KeyboardType.Decimal)
         Input("Sanctioned amount", sanctioned, { sanctioned = it }, keyboard = KeyboardType.Decimal)
         Input("Interest rate %", rate, { rate = it }, keyboard = KeyboardType.Decimal)
         Input("Tenure (months)", tenure, { tenure = it }, keyboard = KeyboardType.Number)

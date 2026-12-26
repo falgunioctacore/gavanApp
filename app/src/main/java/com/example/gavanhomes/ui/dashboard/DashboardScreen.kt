@@ -80,7 +80,7 @@ private fun JSONObject.list(key: String): List<JSONObject> =
 
 private fun JSONObject.has(vararg keys: String) = keys.any { has(it) && !isNull(it) }
 
-private fun num(v: Number): String = java.text.NumberFormat.getIntegerInstance().format(v.toLong())
+private fun num(v: Number): String = java.text.NumberFormat.getIntegerInstance(java.util.Locale("en", "IN")).format(v.toLong())
 
 /** ₹ with Cr / L suffix — same rule as the website's dashboard. */
 private fun money(v: Double): String = "₹" + when {

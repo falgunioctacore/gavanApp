@@ -355,7 +355,7 @@ private fun UnitCard(u: UnitState, index: Int, idKey: String, hasError: Boolean,
         u.values["floor"]?.takeIf { it.isNotBlank() }?.let { "Floor $it" },
         u.values["bhk_type"]?.takeIf { it.isNotBlank() },
         u.values["bedrooms"]?.takeIf { it.isNotBlank() }?.let { "$it bed" },
-        u.values["price"]?.toDoubleOrNull()?.let { "₹" + String.format(java.util.Locale.US, "%,.0f", it) },
+        u.values["price"]?.toDoubleOrNull()?.let { "₹" + com.example.gavanhomes.ui.common.indian(it) },
     )
     Row(
         Modifier.appear().padding(horizontal = 16.dp, vertical = 5.dp).fillMaxWidth().softShadow(3.dp, RoundedCornerShape(18.dp)).clip(RoundedCornerShape(18.dp))

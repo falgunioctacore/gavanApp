@@ -140,7 +140,7 @@ fun BasicInfoStep(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Fixed charges (₹ items)", fontWeight = FontWeight.SemiBold, color = KitInk, modifier = Modifier.weight(1f))
-                Text(total?.let { "₹" + String.format(java.util.Locale.US, "%,.2f", it) } ?: "—", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = b.accentText)
+                Text(total?.let { "₹" + com.example.gavanhomes.ui.common.indian(it, 2) } ?: "—", fontWeight = FontWeight.ExtraBold, fontSize = 17.sp, color = b.accentText)
             }
         }
 
@@ -176,7 +176,7 @@ fun BasicInfoStep(
 private fun CostSheetPreview(form: ProjectForm, b: Branding) {
     var deal by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf("") }
     val base = deal.replace(",", "").toDoubleOrNull()
-    fun money(v: Double) = "₹" + String.format(java.util.Locale.US, "%,.0f", v)
+    fun money(v: Double) = "₹" + com.example.gavanhomes.ui.common.indian(v)
     FormCard("Cost sheet check", "Type a deal value to see the amount each percentage charge comes to. It is only a preview — nothing is saved from it.") {
         Input("Deal value / base price (₹)", deal, { deal = it }, keyboard = KeyboardType.Decimal)
         if (base != null && base > 0) {

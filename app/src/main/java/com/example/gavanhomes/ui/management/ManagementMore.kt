@@ -272,7 +272,7 @@ fun BookingChangesCard(api: ApiClient, b: Branding, id: Int, status: String?, ca
             Text("Agreement draft", color = b.base, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { letter("Agreement draft", "/customer-center/bookings/$id/agreement-draft", "agreement-draft") })
         } else Text("Letters are available once the booking is approved.", color = KitMuted, fontSize = 12.sp)
         s.objects("history").forEach { h ->
-            Text("${h.optString("type").replaceFirstChar { it.uppercase() }}: ${h.optString("from")} → ${h.optString("to")}" + (if (h.optDouble("fee") > 0) " · fee ₹${"%,.0f".format(h.optDouble("fee"))}" else ""), color = KitInk, fontSize = 13.sp)
+            Text("${h.optString("type").replaceFirstChar { it.uppercase() }}: ${h.optString("from")} → ${h.optString("to")}" + (if (h.optDouble("fee") > 0) " · fee ₹${com.example.gavanhomes.ui.common.indian(h.optDouble("fee"))}" else ""), color = KitInk, fontSize = 13.sp)
             Text("${h.optString("reason")} · ${h.optString("by")} · ${h.optString("at").take(10)}", color = KitMuted, fontSize = 11.sp)
         }
     }

@@ -58,7 +58,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
-private fun inr(v: Double) = "₹" + "%,.0f".format(v)
+private fun inr(v: Double) = "₹" + com.example.gavanhomes.ui.common.indian(v)
 private fun cr(v: Double): String = when {
     v >= 1e7 -> "₹" + "%.2f".format(v / 1e7) + " Cr"
     v >= 1e5 -> "₹" + "%.2f".format(v / 1e5) + " L"

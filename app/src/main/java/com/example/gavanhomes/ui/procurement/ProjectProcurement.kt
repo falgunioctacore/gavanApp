@@ -108,7 +108,22 @@ internal fun supplierStatus(s: String?): Pair<String, Color> = when (s) {
     else -> "Pending" to InvAmber
 }
 
-internal fun indentStatus(s: String?): Pair<String, Color> = if (s?.lowercase() == "closed") "Closed" to KitMuted else "Open" to InvBlue
+internal fun indentStatus(s: String?): Pair<String, Color> = when (s?.lowercase()) {
+    "closed" -> "Closed" to KitMuted
+    "pending approval" -> "Needs approval" to InvAmber
+    "approved" -> "Approved" to KitGood
+    "rejected" -> "Rejected" to KitDanger
+    else -> "Open" to InvBlue
+}
+
+/** What an approved, rejected or waiting purchase order shows: the approval while it is not given, its own status after that. */
+internal fun poStage(p: JSONObject): Pair<String, Color> = when {
+    p.str("status")?.lowercase() == "cancelled" -> poStatus("cancelled")
+    p.str("approval_status") == "pending" -> "Needs approval" to InvAmber
+    p.str("approval_status") == "rejected" -> "Not approved" to KitDanger
+    p.str("supplier_status") == "revision_requested" -> poStatus("revision_requested")
+    else -> poStatus(p.str("status"))
+}
 internal fun fulfilment(s: String?): Pair<String, Color> = when (s?.lowercase()) {
     "partially fulfilled" -> "Partly ordered" to InvBlue
     "closed", "fulfilled" -> "Ordered" to KitGood
@@ -268,7 +283,7 @@ private fun IndentList(api: ApiClient, b: Branding, uuid: String, version: Int, 
     FilteredList(
         api, b, "/projects/$uuid/procurement-center/indents", version, "Search indent no., purpose or remarks…",
         groups = listOf(
-            FilterGroup("status", "Status", listOf(FilterOption("open", "Open", color = InvBlue), FilterOption("closed", "Closed", color = KitMuted))),
+            FilterGroup("status", "Status", listOf(FilterOption("pending approval", "Needs approval", color = InvAmber), FilterOption("approved", "Approved", color = KitGood), FilterOption("open", "Open", color = InvBlue), FilterOption("rejected", "Rejected", color = KitDanger), FilterOption("closed", "Closed", color = KitMuted))),
             FilterGroup("po_status", "Ordered", listOf(FilterOption("not fulfilled", "Not ordered", color = InvAmber), FilterOption("partially fulfilled", "Partly ordered", color = InvBlue), FilterOption("closed", "Ordered", color = KitGood))),
             FilterGroup("priority", "Priority", listOf("High", "Medium", "Low").map { FilterOption(it.lowercase(), it, color = priorityTint(it)) }),
             dateGroup(),
@@ -327,7 +342,7 @@ private fun PoList(api: ApiClient, b: Branding, uuid: String, version: Int, opti
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun PoCard(p: JSONObject, onClick: () -> Unit) {
-    val (sl, sc) = poStatus(p.str("status"))
+    val (sl, sc) = poStage(p)
     RowCard(onClick) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(42.dp).clip(CircleShape).background(sc.copy(alpha = .14f)), contentAlignment = Alignment.Center) { Text("▤", color = sc, fontSize = 17.sp, fontWeight = FontWeight.ExtraBold) }
@@ -478,9 +493,23 @@ private fun Approvals(api: ApiClient, b: Branding, uuid: String, version: Int, o
     var bump by remember { mutableIntStateOf(0) }
     var approving by remember { mutableStateOf<JSONObject?>(null) }
     var rejecting by remember { mutableStateOf<JSONObject?>(null) }
+    var deciding by remember { mutableStateOf<Deciding?>(null) }
     Loaded(api, b, "/projects/$uuid/procurement-center/approvals", version + bump) { r ->
         val d = r.optJSONObject("data") ?: JSONObject()
         val indents = d.objs("indents"); val pos = d.objs("pos"); val invoices = d.objs("invoices"); val payments = d.objs("payments")
+        val indentsWaiting = d.objs("indents_waiting"); val posWaiting = d.objs("pos_waiting")
+        if (indentsWaiting.isNotEmpty()) Card("Indents to approve", "${indentsWaiting.size} waiting") {
+            indentsWaiting.forEach { i ->
+                MiniRow(i.optString("number"), listOfNotNull(i.str("purpose"), prettyDay(i.str("date")), i.str("by")?.let { "by $it" }).joinToString(" · "), null, i.str("priority")?.let { it to priorityTint(it) } ?: ("Needs approval" to InvAmber)) { onOpen("indent", i.optInt("id")) }
+                DecideRow(i, Modifier.fillMaxWidth(), { deciding = Deciding("indents", i.optInt("id"), i.optString("number"), true) }) { deciding = Deciding("indents", i.optInt("id"), i.optString("number"), false) }
+            }
+        }
+        if (posWaiting.isNotEmpty()) Card("Purchase orders to approve", "${posWaiting.size} waiting") {
+            posWaiting.forEach { p ->
+                MiniRow(p.optString("number"), listOfNotNull(p.str("vendor"), prettyDay(p.str("date")), p.str("by")?.let { "by $it" }).joinToString(" · "), rupees(p.optDouble("total", 0.0)), poStage(p)) { onOpen("po", p.optInt("id")) }
+                DecideRow(p, Modifier.fillMaxWidth(), { deciding = Deciding("pos", p.optInt("id"), p.optString("number"), true) }) { deciding = Deciding("pos", p.optInt("id"), p.optString("number"), false) }
+            }
+        }
         if (payments.isNotEmpty()) Card("Supplier payments to check", "${payments.size} prepared by Accounts, waiting for the second check") {
             payments.forEach { p ->
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(com.example.gavanhomes.ui.common.KitSoft).padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -498,17 +527,18 @@ private fun Approvals(api: ApiClient, b: Branding, uuid: String, version: Int, o
                 }
             }
         }
-        if (indents.isEmpty() && pos.isEmpty() && invoices.isEmpty() && payments.isEmpty()) Text("Nothing is waiting for approval.", color = KitMuted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 40.dp))
-        if (indents.isNotEmpty()) Card("Indents without a PO", "${indents.size} open, nothing ordered yet") {
+        if (indents.isEmpty() && pos.isEmpty() && invoices.isEmpty() && payments.isEmpty() && indentsWaiting.isEmpty() && posWaiting.isEmpty()) Text("Nothing is waiting for approval.", color = KitMuted, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().padding(top = 40.dp))
+        if (indents.isNotEmpty()) Card("Indents without a PO", "${indents.size} approved, nothing ordered yet") {
             indents.forEach { i -> MiniRow(i.optString("number"), listOfNotNull(i.str("purpose"), prettyDay(i.str("date")), i.str("by")).joinToString(" · "), null, i.str("priority")?.let { it to priorityTint(it) } ?: ("Open" to InvBlue)) { onOpen("indent", i.optInt("id")) } }
         }
         if (pos.isNotEmpty()) Card("Purchase orders in draft", "${pos.size} not yet sent to the supplier") {
-            pos.forEach { p -> MiniRow(p.optString("number"), listOfNotNull(p.str("vendor"), prettyDay(p.str("date"))).joinToString(" · "), rupees(p.optDouble("total", 0.0)), poStatus(p.str("status"))) { onOpen("po", p.optInt("id")) } }
+            pos.forEach { p -> MiniRow(p.optString("number"), listOfNotNull(p.str("vendor"), prettyDay(p.str("date"))).joinToString(" · "), rupees(p.optDouble("total", 0.0)), poStage(p)) { onOpen("po", p.optInt("id")) } }
         }
         if (invoices.isNotEmpty()) Card("Invoices to verify", "${invoices.size} pending — verified on the website") {
             invoices.forEach { v -> MiniRow(v.str("number") ?: "Invoice #${v.optInt("id")}", listOfNotNull(v.str("po"), v.str("vendor"), prettyDay(v.str("date"))).joinToString(" · "), rupees(v.optDouble("amount", 0.0)), "Pending" to InvAmber) { onOpen("po", v.optInt("po_id")) } }
         }
     }
+    DecideDialog(api, deciding, { deciding = null }) { bump++ }
     approving?.let { p ->
         com.example.gavanhomes.ui.common.SwalConfirm(title = "Approve ${p.optString("ref")}?", text = "${rupees(p.optDouble("amount", 0.0))} to ${p.str("vendor") ?: "the supplier"} goes out and is posted to the books.", confirmText = "Yes, approve", confirmColor = KitGood,
             onCancel = { approving = null },
@@ -518,6 +548,32 @@ private fun Approvals(api: ApiClient, b: Branding, uuid: String, version: Int, o
         ReasonSheet("Turn down ${p.optString("ref")}", "Why is this payment being turned down?", "Reject payment", KitDanger, onClose = { rejecting = null }) { reason ->
             rejecting = null; act(context, scope, "Payment turned down", { api.send("POST", "/procurement-center/payments/${p.optInt("id")}/reject", JSONObject().put("remarks", reason)) }) { bump++ }
         }
+    }
+}
+
+/** An indent or purchase order being approved or rejected. [kind] is "indents" or "pos", as in the address. */
+internal class Deciding(val kind: String, val id: Int, val number: String, val approve: Boolean)
+
+/** Approve / Reject for someone who may decide, else who it waits for. Shows nothing when there is nothing to decide. */
+@Composable
+internal fun DecideRow(x: JSONObject, modifier: Modifier = Modifier, onApprove: () -> Unit, onReject: () -> Unit) {
+    if (x.optBoolean("can_decide")) Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("Approve", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(KitGood).clickable { onApprove() }.padding(vertical = 10.dp))
+        Text("Reject", color = KitDanger, fontWeight = FontWeight.Bold, fontSize = 13.sp, textAlign = TextAlign.Center, modifier = Modifier.weight(1f).clip(RoundedCornerShape(12.dp)).background(KitDanger.copy(alpha = .12f)).clickable { onReject() }.padding(vertical = 10.dp))
+    } else x.str("blocked")?.let { Text(it, color = InvAmber, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, modifier = modifier) }
+}
+
+/** The question before the decision is saved: a yes / no to approve, a reason to reject. */
+@Composable
+internal fun DecideDialog(api: ApiClient, d: Deciding?, onClose: () -> Unit, onDone: () -> Unit) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = androidx.compose.runtime.rememberCoroutineScope()   // kept while the dialog closes, so the list refreshes after the answer comes back
+    if (d == null) return
+    val path = "/procurement-center/${d.kind}/${d.id}/decide"
+    if (d.approve) com.example.gavanhomes.ui.common.SwalConfirm(title = "Approve ${d.number}?", text = if (d.kind == "pos") "It can then be sent to the supplier." else "A purchase order can then be raised for it.", confirmText = "Yes, approve", confirmColor = KitGood,
+        onCancel = onClose, onConfirm = { onClose(); act(context, scope, "Approved", { api.send("POST", path, JSONObject().put("decision", "approve")) }) { onDone() } })
+    else ReasonSheet("Reject ${d.number}", "Why is it being rejected?", "Reject", KitDanger, onClose = onClose) { reason ->
+        onClose(); act(context, scope, "Rejected", { api.send("POST", path, JSONObject().put("decision", "reject").put("reason", reason)) }) { onDone() }
     }
 }
 

@@ -146,7 +146,7 @@ private val Shown get() = com.example.gavanhomes.data.AppDates.short()
 private fun rupees(v: Double): String = when {
     v >= 1e7 -> "₹" + String.format(java.util.Locale.US, "%.2f Cr", v / 1e7)
     v >= 1e5 -> "₹" + String.format(java.util.Locale.US, "%.2f L", v / 1e5)
-    else -> "₹" + String.format(java.util.Locale.US, "%,.0f", v)
+    else -> "₹" + com.example.gavanhomes.ui.common.indian(v)
 }
 
 private fun tone(pct: Int) = if (pct >= 80) KitGood else if (pct >= 40) ProAmber else KitDanger

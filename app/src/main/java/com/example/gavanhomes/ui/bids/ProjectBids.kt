@@ -87,7 +87,7 @@ internal fun bidTint(status: String?): Color = when (status) {
 }
 
 /** 1234.5 → "₹1,234.50". */
-internal fun rupees(v: Double): String = "₹" + String.format(Locale.US, "%,.2f", v)
+internal fun rupees(v: Double): String = "₹" + com.example.gavanhomes.ui.common.indian(v, 2)
 
 /** "2026-07-07 11:58" → "7 Jul 2026" (with the time when [time] is set). */
 internal fun bidDay(s: String?, time: Boolean = false): String? = runCatching {

@@ -261,7 +261,7 @@ fun EmployeeAttendanceScreen(api: ApiClient, b: Branding, userId: Int, name: Str
                     CardBox {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Column(Modifier.weight(1f)) {
-                                Text("₹${"%,.0f".format(i.optDouble("salary"))}" + if (i.optBoolean("applied")) "" else " (scheduled)", fontWeight = FontWeight.Bold, color = KitInk)
+                                Text("₹${com.example.gavanhomes.ui.common.indian(i.optDouble("salary"))}" + if (i.optBoolean("applied")) "" else " (scheduled)", fontWeight = FontWeight.Bold, color = KitInk)
                                 Text(listOfNotNull("from " + (prettyDate(i.str("from")) ?: ""), i.str("reason")).joinToString(" · "), color = KitMuted, fontSize = 13.sp)
                             }
                             if (edit) Text("✕", color = KitDanger, fontWeight = FontWeight.Bold, modifier = Modifier.clickable {

@@ -373,7 +373,7 @@ private fun FunnelCard(f: JSONObject) {
                 Box(Modifier.weight(1f).height(22.dp)) {
                     Box(Modifier.fillMaxWidth((n.toFloat() / top).coerceIn(.02f, 1f)).fillMaxHeight().clip(RoundedCornerShape(8.dp)).background(c.copy(alpha = .85f)))
                 }
-                Text(java.text.NumberFormat.getIntegerInstance().format(n), color = Ink, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.width(54.dp))
+                Text(java.text.NumberFormat.getIntegerInstance(java.util.Locale("en", "IN")).format(n), color = Ink, fontWeight = FontWeight.ExtraBold, fontSize = 13.sp, textAlign = TextAlign.End, modifier = Modifier.width(54.dp))
             }
         }
         val today = f.optInt("followups_today"); val late = f.optInt("followups_overdue")

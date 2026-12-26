@@ -149,6 +149,7 @@ fun IndentDetailScreen(api: ApiClient, b: Branding, id: Int, version: Int, onBac
     var error by remember { mutableStateOf<String?>(null) }
     var attempt by remember { mutableIntStateOf(0) }
     var ask by remember { mutableStateOf<String?>(null) }           // close · delete
+    var deciding by remember { mutableStateOf<Deciding?>(null) }
     LaunchedEffect(id, version, attempt) { error = null; try { d = withContext(Dispatchers.IO) { api.detail("/procurement-center/indents/$id") } } catch (e: Exception) { error = e.message ?: "Could not load" } }
     val x = d ?: return Waiting(b, "Indent", error, onBack) { attempt++ }
     val can = x.optJSONObject("can") ?: JSONObject()
@@ -163,6 +164,7 @@ fun IndentDetailScreen(api: ApiClient, b: Branding, id: Int, version: Int, onBac
                     HeroChips(*listOfNotNull(indentStatus(x.str("status")).first, fulfilment(x.str("po_status")).first, x.str("priority")).toTypedArray())
                 }
             }
+            DecideRow(x, Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth(), { deciding = Deciding("indents", id, x.optString("number"), true) }) { deciding = Deciding("indents", id, x.optString("number"), false) }
             if (can.optBoolean("edit") && can.optBoolean("close")) Text(
                 "Close indent", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 15.sp, textAlign = TextAlign.Center,
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(com.example.gavanhomes.ui.common.KitInkFill).clickable { ask = "close" }.padding(vertical = 14.dp),
@@ -197,6 +199,7 @@ fun IndentDetailScreen(api: ApiClient, b: Branding, id: Int, version: Int, onBac
         }
         ScrollTopButton(scroll)
     }
+    DecideDialog(api, deciding, { deciding = null }) { attempt++; onChanged() }
     when (ask) {
         "close" -> SwalConfirm(title = "Close ${x.optString("number")}?", text = "No more purchase orders will be raised against it.", confirmText = "Yes, close it", confirmColor = KitInk,
             onConfirm = { ask = null; act(context, scope, "Indent closed", { api.send("POST", "/procurement-center/indents/$id/close", JSONObject()) }) { attempt++; onChanged() } }, onCancel = { ask = null })
@@ -218,6 +221,7 @@ fun PoDetailScreen(api: ApiClient, b: Branding, id: Int, version: Int, onBack: (
     var attempt by remember { mutableIntStateOf(0) }
     var askSend by remember { mutableStateOf(false) }
     var cancelling by remember { mutableStateOf(false) }
+    var deciding by remember { mutableStateOf<Deciding?>(null) }
     LaunchedEffect(id, version, attempt) { error = null; try { d = withContext(Dispatchers.IO) { api.detail("/procurement-center/pos/$id") } } catch (e: Exception) { error = e.message ?: "Could not load" } }
     val x = d ?: return Waiting(b, "Purchase order", error, onBack) { attempt++ }
     val can = x.optJSONObject("can") ?: JSONObject()
@@ -231,9 +235,11 @@ fun PoDetailScreen(api: ApiClient, b: Branding, id: Int, version: Int, onBack: (
                     Spacer(Modifier.height(10.dp))
                     Text(rupees(x.optDouble("total", 0.0)), color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
                     Spacer(Modifier.height(10.dp))
-                    HeroChips(*listOfNotNull(poStatus(x.str("status")).first, receiptStatus(x.str("delivery_status"))?.first, "${x.optInt("received_pct")}% received").toTypedArray())
+                    HeroChips(*listOfNotNull(poStage(x).first, receiptStatus(x.str("delivery_status"))?.first, "${x.optInt("received_pct")}% received").toTypedArray())
                 }
             }
+            DecideRow(x, Modifier.padding(horizontal = 16.dp, vertical = 10.dp).fillMaxWidth(), { deciding = Deciding("pos", id, x.optString("number"), true) }) { deciding = Deciding("pos", id, x.optString("number"), false) }
+            x.str("supplier_note")?.let { Card("The supplier asked for changes") { Text(it, color = KitInk, fontSize = 14.sp) } }
             FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (can.optBoolean("receive")) ActionButton("↓  Receive goods", KitGood) { onReceive(id) }
                 if (can.optBoolean("edit")) ActionButton("✎  Edit", KitInk) { onEdit(id) }
@@ -277,6 +283,7 @@ fun PoDetailScreen(api: ApiClient, b: Branding, id: Int, version: Int, onBack: (
         }
         ScrollTopButton(scroll)
     }
+    DecideDialog(api, deciding, { deciding = null }) { attempt++; onChanged() }
     if (askSend) SwalConfirm(title = "Send ${x.optString("number")}?", text = "${x.str("vendor") ?: "The supplier"} can then accept it, reject it or ask for changes.", confirmText = "Yes, send it", confirmColor = InvBlue,
         onConfirm = { askSend = false; act(context, scope, "Sent to the supplier", { api.send("POST", "/procurement-center/pos/$id/send", JSONObject()) }) { attempt++; onChanged() } }, onCancel = { askSend = false })
     if (cancelling) ReasonSheet("Cancel ${x.optString("number")}", "Why is it being cancelled?", "Cancel purchase order", KitDanger, onClose = { cancelling = false }) { reason ->

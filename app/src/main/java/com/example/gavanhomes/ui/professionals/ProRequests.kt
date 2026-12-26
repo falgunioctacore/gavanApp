@@ -477,7 +477,7 @@ internal fun BillsCard(api: ApiClient, b: Branding) {
                     Pill(if (r.optString("status") == "approved") "Approved" else "Billed", c.copy(alpha = .14f), c)
                 }
                 Text(r.str("request") ?: "", color = KitMuted, fontSize = 12.sp, maxLines = 1)
-                Text("₹${"%,.0f".format(r.optDouble("amount"))} + GST ₹${"%,.0f".format(r.optDouble("gst"))} − TDS ₹${"%,.0f".format(r.optDouble("tds"))} = ₹${"%,.0f".format(r.optDouble("payable"))}", color = KitInk, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
+                Text("₹${com.example.gavanhomes.ui.common.indian(r.optDouble("amount"))} + GST ₹${com.example.gavanhomes.ui.common.indian(r.optDouble("gst"))} − TDS ₹${com.example.gavanhomes.ui.common.indian(r.optDouble("tds"))} = ₹${com.example.gavanhomes.ui.common.indian(r.optDouble("payable"))}", color = KitInk, fontWeight = FontWeight.SemiBold, fontSize = 12.sp)
                 if (can) Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.padding(top = 4.dp)) {
                     if (r.optString("status") == "billed") Text("Approve", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 12.sp, modifier = Modifier.clip(RoundedCornerShape(14.dp)).background(KitGood).clickable {
                         scope.launch { try { withContext(Dispatchers.IO) { api.send("POST", "/professional-bills/${r.optInt("id")}/approve", JSONObject()) }; AppToast.show("Bill approved"); attempt++ } catch (e: Exception) { AppToast.show(e.message ?: "Could not approve") } }
@@ -540,7 +540,7 @@ internal fun BillsCard(api: ApiClient, b: Branding) {
         ModalBottomSheet(onDismissRequest = { paying = null }, containerColor = KitCard) {
             Column(Modifier.imePadding().navigationBarsPadding().padding(horizontal = 20.dp).padding(bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text("Pay bill ${r.optString("no")}", fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, color = KitInk)
-                Text("₹${"%,.0f".format(r.optDouble("payable"))} to ${r.optString("professional")} (after TDS)", color = KitMuted, fontSize = 13.sp)
+                Text("₹${com.example.gavanhomes.ui.common.indian(r.optDouble("payable"))} to ${r.optString("professional")} (after TDS)", color = KitMuted, fontSize = 13.sp)
                 Input("UTR / reference *", utr, { utr = it; problem = null }, problem)
                 Text("Record payment", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(b.base).clickable {
                     if (utr.isBlank()) { problem = "Enter the UTR."; return@clickable }

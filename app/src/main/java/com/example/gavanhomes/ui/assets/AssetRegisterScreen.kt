@@ -74,7 +74,7 @@ fun AssetRegisterScreen(api: ApiClient, b: Branding, onBack: () -> Unit) {
                         }
                     }
                     Input("Search name, code, holder or project", query, { query = it })
-                    Text("Purchase value ₹" + "%,.0f".format(counts.optDouble("value", 0.0)), color = KitMuted, fontSize = 12.sp)
+                    Text("Purchase value ₹" + com.example.gavanhomes.ui.common.indian(counts.optDouble("value", 0.0)), color = KitMuted, fontSize = 12.sp)
                 }
             }
             if (rows.isEmpty()) item { Text(if (q.isEmpty()) "No assets yet." else "No assets match.", color = KitMuted, modifier = Modifier.padding(24.dp)) }
@@ -92,7 +92,7 @@ fun AssetRegisterScreen(api: ApiClient, b: Branding, onBack: () -> Unit) {
                     Text(listOfNotNull(r.str("code"), r.str("category"), r.str("project") ?: r.str("location")).joinToString(" · "), color = KitMuted, fontSize = 13.sp)
                     Row {
                         Text(listOfNotNull(r.str("holder")?.let { "Held by $it" }, r.str("status_label")).joinToString(" · "), color = KitInk, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                        if (r.optDouble("cost", 0.0) > 0) Text("₹" + "%,.0f".format(r.optDouble("cost")), color = KitInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        if (r.optDouble("cost", 0.0) > 0) Text("₹" + com.example.gavanhomes.ui.common.indian(r.optDouble("cost")), color = KitInk, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }

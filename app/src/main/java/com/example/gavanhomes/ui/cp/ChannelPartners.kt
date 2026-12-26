@@ -77,7 +77,7 @@ import org.json.JSONObject
 internal fun cr(v: Double): String = when {
     v >= 10_000_000 -> String.format(java.util.Locale.US, "₹%.2f Cr", v / 10_000_000)
     v >= 100_000 -> String.format(java.util.Locale.US, "₹%.2f L", v / 100_000)
-    else -> "₹" + String.format(java.util.Locale.US, "%,.0f", v)
+    else -> "₹" + com.example.gavanhomes.ui.common.indian(v)
 }
 
 private fun statusColor(s: String) = when (s) { "approved" -> KitGood; "pending" -> InvAmber; "rejected" -> KitDanger; else -> KitMuted }

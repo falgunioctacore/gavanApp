@@ -65,10 +65,10 @@ internal fun parseAmount(text: String): Double? {
 }
 
 /** ₹ in lakh / crore for money, a plain number for counts. */
-internal fun amountText(v: Double, unit: String): String = if (unit == "count") String.format(java.util.Locale.US, "%,.0f", v) else if (unit == "sqft") String.format(java.util.Locale.US, "%,.0f sq.ft", v) else when {
+internal fun amountText(v: Double, unit: String): String = if (unit == "count") com.example.gavanhomes.ui.common.indian(v) else if (unit == "sqft") com.example.gavanhomes.ui.common.indian(v) + " sq.ft" else when {
     v >= 10_000_000 -> String.format(java.util.Locale.US, "₹%.2f Cr", v / 10_000_000)
     v >= 100_000 -> String.format(java.util.Locale.US, "₹%.2f L", v / 100_000)
-    else -> "₹" + String.format(java.util.Locale.US, "%,.0f", v)
+    else -> "₹" + com.example.gavanhomes.ui.common.indian(v)
 }
 
 internal fun healthLabel(s: String?) = when (s) { "achieved" -> "Achieved"; "on_track" -> "On track"; "behind" -> "Behind"; "at_risk" -> "At risk"; else -> "" }

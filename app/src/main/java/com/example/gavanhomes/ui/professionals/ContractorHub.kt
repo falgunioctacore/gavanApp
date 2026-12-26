@@ -56,7 +56,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 private fun rows(a: JSONArray?): List<JSONObject> = a?.let { (0 until it.length()).map { i -> it.getJSONObject(i) } } ?: emptyList()
-private fun inr(v: Double) = "₹" + "%,.0f".format(v)
+private fun inr(v: Double) = "₹" + com.example.gavanhomes.ui.common.indian(v)
 private val Amber = Color(0xFFC47A1A)
 
 /**
@@ -151,10 +151,11 @@ internal fun ContractorHubSection(api: ApiClient, b: Branding) {
                         Text("Work ${inr(r.optDouble("work_done"))} − retention ${inr(r.optDouble("retention"))} − TDS ${inr(r.optDouble("tds"))} − penalty ${inr(r.optDouble("penalty"))} − recovery ${inr(r.optDouble("recovery"))}", color = KitMuted, fontSize = 12.sp)
                         Text("Net ${inr(r.optDouble("net"))} · ${r.optString("status")}", color = KitInk, fontWeight = FontWeight.ExtraBold, fontSize = 14.sp)
                         if (can) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (r.optString("status") == "submitted") Btn("Approve", KitGood) { text = ""; text2 = ""; ask = Triple("approve", r, "Approve ${r.optString("bill_no")}") }
-                            else Btn("Pay (UTR)", b.base) { text = ""; ask = Triple("pay", r, "Pay ${r.optString("bill_no")}") }
+                            if (r.optBoolean("can_approve")) Btn("Approve", KitGood) { text = ""; text2 = ""; ask = Triple("approve", r, "Approve ${r.optString("bill_no")}") }
+                            if (r.optBoolean("can_pay")) Btn("Pay (UTR)", b.base) { text = ""; ask = Triple("pay", r, "Pay ${r.optString("bill_no")}") }
                             Btn("Reject", KitDanger) { text = ""; ask = Triple("reject", r, "Why reject this bill?") }
                         }
+                        if (!r.optBoolean("can_approve") && !r.optBoolean("can_pay")) r.str("waiting_for")?.let { Text((if (r.optString("status") == "submitted") "Approval waits for: " else "Payment waits for: ") + it, color = Amber, fontWeight = FontWeight.SemiBold, fontSize = 12.sp) }
                     }
                 }
             }
